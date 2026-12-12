@@ -104,7 +104,7 @@ void main() {
   ) async {
     await pump(
       tester,
-      const PatchView.fromPatch(patch, theme: githubDarkTheme),
+      const PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
     );
     final all = texts(tester);
     expect(all, contains('lib/a.dart'));
@@ -120,7 +120,7 @@ void main() {
   testWidgets('changed words get a stronger background', (tester) async {
     await pump(
       tester,
-      const PatchView.fromPatch(patch, theme: githubDarkTheme),
+      const PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
     );
     final colors = DiffColors.of(githubDarkTheme);
     final total = tester
@@ -136,7 +136,7 @@ void main() {
   testWidgets('split view puts old and new lines side by side', (tester) async {
     await pump(
       tester,
-      const PatchView.fromPatch(
+      const PatchView<void>.fromPatch(
         patch,
         theme: githubDarkTheme,
         mode: DiffMode.split,
@@ -152,14 +152,15 @@ void main() {
     await pump(
       tester,
       host(
-        (collapsed, expanded, toggleFile, expandGap) => PatchView.fromPatch(
-          patch,
-          theme: githubDarkTheme,
-          collapsed: collapsed,
-          expanded: expanded,
-          onToggleFile: toggleFile,
-          onExpandGap: expandGap,
-        ),
+        (collapsed, expanded, toggleFile, expandGap) =>
+            PatchView<void>.fromPatch(
+              patch,
+              theme: githubDarkTheme,
+              collapsed: collapsed,
+              expanded: expanded,
+              onToggleFile: toggleFile,
+              onExpandGap: expandGap,
+            ),
       ),
     );
     expect(find.text('  int total = 0;'), findsOneWidget);
@@ -177,16 +178,17 @@ void main() {
     await pump(
       tester,
       host(
-        (collapsed, expanded, toggleFile, expandGap) => PatchView.fromTexts(
-          oldText: before,
-          newText: after,
-          path: 'values.dart',
-          theme: githubLightTheme,
-          collapsed: collapsed,
-          expanded: expanded,
-          onToggleFile: toggleFile,
-          onExpandGap: expandGap,
-        ),
+        (collapsed, expanded, toggleFile, expandGap) =>
+            PatchView<void>.fromTexts(
+              oldText: before,
+              newText: after,
+              path: 'values.dart',
+              theme: githubLightTheme,
+              collapsed: collapsed,
+              expanded: expanded,
+              onToggleFile: toggleFile,
+              onExpandGap: expandGap,
+            ),
       ),
     );
     expect(find.text('Show 6 unchanged lines'), findsOneWidget);
@@ -205,16 +207,17 @@ void main() {
     await pump(
       tester,
       host(
-        (collapsed, expanded, toggleFile, expandGap) => PatchView.fromTexts(
-          oldText: lines(1, 12),
-          newText: lines(5, 12),
-          path: 'values.dart',
-          theme: githubDarkTheme,
-          collapsed: collapsed,
-          expanded: expanded,
-          onToggleFile: toggleFile,
-          onExpandGap: expandGap,
-        ),
+        (collapsed, expanded, toggleFile, expandGap) =>
+            PatchView<void>.fromTexts(
+              oldText: lines(1, 12),
+              newText: lines(5, 12),
+              path: 'values.dart',
+              theme: githubDarkTheme,
+              collapsed: collapsed,
+              expanded: expanded,
+              onToggleFile: toggleFile,
+              onExpandGap: expandGap,
+            ),
       ),
     );
     await tester.tap(find.text('Show 5 unchanged lines'));
@@ -229,7 +232,7 @@ void main() {
   testWidgets('gutter width fits the widest digit', (tester) async {
     await pump(
       tester,
-      PatchView.fromTexts(
+      PatchView<void>.fromTexts(
         oldText: lines(1, 1000),
         newText: lines(1, 1000).replaceFirst('v999 = 999', 'v999 = 0'),
         path: 'values.dart',
@@ -265,17 +268,18 @@ void main() {
       await pump(
         tester,
         host(
-          (collapsed, expanded, toggleFile, expandGap) => PatchView.fromTexts(
-            oldText: before,
-            newText: after,
-            path: 'f.txt',
-            contextLines: run % 4,
-            theme: githubDarkTheme,
-            collapsed: collapsed,
-            expanded: expanded,
-            onToggleFile: toggleFile,
-            onExpandGap: expandGap,
-          ),
+          (collapsed, expanded, toggleFile, expandGap) =>
+              PatchView<void>.fromTexts(
+                oldText: before,
+                newText: after,
+                path: 'f.txt',
+                contextLines: run % 4,
+                theme: githubDarkTheme,
+                collapsed: collapsed,
+                expanded: expanded,
+                onToggleFile: toggleFile,
+                onExpandGap: expandGap,
+              ),
         ),
       );
       while (find.textContaining('unchanged line').evaluate().isNotEmpty) {
@@ -320,16 +324,17 @@ void main() {
     await pump(
       tester,
       host(
-        (collapsed, expanded, toggleFile, expandGap) => PatchView.fromTexts(
-          oldText: lines(1, 6),
-          newText: lines(1, 6).replaceFirst('final v5 = 5;\n', ''),
-          contextLines: 0,
-          theme: githubDarkTheme,
-          collapsed: collapsed,
-          expanded: expanded,
-          onToggleFile: toggleFile,
-          onExpandGap: expandGap,
-        ),
+        (collapsed, expanded, toggleFile, expandGap) =>
+            PatchView<void>.fromTexts(
+              oldText: lines(1, 6),
+              newText: lines(1, 6).replaceFirst('final v5 = 5;\n', ''),
+              contextLines: 0,
+              theme: githubDarkTheme,
+              collapsed: collapsed,
+              expanded: expanded,
+              onToggleFile: toggleFile,
+              onExpandGap: expandGap,
+            ),
       ),
     );
     expect(find.text('Show 4 unchanged lines'), findsOneWidget);
@@ -342,7 +347,7 @@ void main() {
   testWidgets('only code is selectable', (tester) async {
     await pump(
       tester,
-      const PatchView.fromPatch(patch, theme: githubDarkTheme),
+      const PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
     );
     // A paragraph without a registrar can't be part of a selection, so
     // headers, line numbers and markers stay out of copied text.
@@ -365,7 +370,7 @@ void main() {
   ) async {
     await pump(
       tester,
-      const PatchView.fromTexts(
+      const PatchView<void>.fromTexts(
         oldText: 'keep\nold one\nold two\n',
         newText: 'keep\nnew one\n',
         theme: githubDarkTheme,
@@ -383,12 +388,12 @@ void main() {
   testWidgets('a theme change re-highlights', (tester) async {
     await pump(
       tester,
-      const PatchView.fromPatch(patch, theme: githubDarkTheme),
+      const PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
     );
     final dark = colorOf(tester, 'class');
     await pump(
       tester,
-      const PatchView.fromPatch(patch, theme: githubLightTheme),
+      const PatchView<void>.fromPatch(patch, theme: githubLightTheme),
     );
     expect(colorOf(tester, 'class'), isNot(dark));
   });
@@ -402,7 +407,7 @@ void main() {
     Widget view() => HighlighterScope(
       highlighter: late,
       // ignore: prefer_const_constructors
-      child: PatchView.fromPatch(patch, theme: githubDarkTheme),
+      child: PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
     );
     // Highlighted, `class` is a span of its own in a keyword color.
     Iterable<TextSpan> classSpans() => tester
@@ -425,7 +430,7 @@ void main() {
   testWidgets('language overrides the path', (tester) async {
     await pump(
       tester,
-      const PatchView.fromTexts(
+      const PatchView<void>.fromTexts(
         oldText: 'var a;\n',
         newText: 'final a = 1;\n',
         language: 'dart',
@@ -438,11 +443,14 @@ void main() {
   testWidgets('notices for empty, binary and mode-only changes', (
     tester,
   ) async {
-    await pump(tester, const PatchView.fromPatch('', theme: githubDarkTheme));
+    await pump(
+      tester,
+      const PatchView<void>.fromPatch('', theme: githubDarkTheme),
+    );
     expect(find.text('No changes'), findsOneWidget);
     await pump(
       tester,
-      const PatchView.fromPatch('''
+      const PatchView<void>.fromPatch('''
 diff --git a/logo.png b/logo.png
 index 1111111..2222222 100644
 Binary files a/logo.png and b/logo.png differ
@@ -455,7 +463,7 @@ new mode 100755
     expect(find.text('No content changes'), findsOneWidget);
     await pump(
       tester,
-      const PatchView.fromTexts(
+      const PatchView<void>.fromTexts(
         oldText: 'a',
         newText: 'a',
         theme: githubDarkTheme,
@@ -467,7 +475,7 @@ new mode 100755
   testWidgets('a missing final newline is marked', (tester) async {
     await pump(
       tester,
-      const PatchView.fromTexts(
+      const PatchView<void>.fromTexts(
         oldText: 'a\n',
         newText: 'b',
         theme: githubDarkTheme,
@@ -483,7 +491,10 @@ new mode 100755
         Center(
           child: SizedBox(
             width: width,
-            child: const PatchView.fromPatch(patch, theme: githubDarkTheme),
+            child: const PatchView<void>.fromPatch(
+              patch,
+              theme: githubDarkTheme,
+            ),
           ),
         ),
       );
@@ -497,12 +508,20 @@ new mode 100755
     final files = parsePatch(patch);
     await pump(
       tester,
-      PatchView(files: files, theme: githubDarkTheme, collapsed: const {0}),
+      PatchView<void>(
+        files: files,
+        theme: githubDarkTheme,
+        collapsed: const {0},
+      ),
     );
     expect(find.text('  int total = 0;'), findsNothing);
     await pump(
       tester,
-      PatchView(files: files, theme: githubLightTheme, collapsed: const {}),
+      PatchView<void>(
+        files: files,
+        theme: githubLightTheme,
+        collapsed: const {},
+      ),
     );
     expect(find.text('  int total = 0;'), findsOneWidget);
   });
@@ -511,14 +530,15 @@ new mode 100755
     await pump(
       tester,
       host(
-        (collapsed, expanded, toggleFile, expandGap) => PatchView.fromPatch(
-          patch,
-          theme: githubDarkTheme,
-          collapsed: collapsed,
-          expanded: expanded,
-          onToggleFile: toggleFile,
-          onExpandGap: expandGap,
-        ),
+        (collapsed, expanded, toggleFile, expandGap) =>
+            PatchView<void>.fromPatch(
+              patch,
+              theme: githubDarkTheme,
+              collapsed: collapsed,
+              expanded: expanded,
+              onToggleFile: toggleFile,
+              onExpandGap: expandGap,
+            ),
       ),
     );
     Focus.of(tester.element(find.text('lib/a.dart'))).requestFocus();
@@ -532,7 +552,7 @@ new mode 100755
     final semantics = tester.ensureSemantics();
     await pump(
       tester,
-      const PatchView.fromPatch(patch, theme: githubDarkTheme),
+      const PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
     );
     expect(
       find.bySemanticsLabel('Modified, lib/a.dart, 1 addition, 1 deletion'),
@@ -556,7 +576,7 @@ new mode 100755
       tester,
       const Directionality(
         textDirection: TextDirection.rtl,
-        child: PatchView.fromPatch(
+        child: PatchView<void>.fromPatch(
           patch,
           theme: githubDarkTheme,
           mode: DiffMode.split,
@@ -575,7 +595,7 @@ new mode 100755
   ) async {
     await pump(
       tester,
-      PatchView.fromTexts(
+      PatchView<void>.fromTexts(
         oldText: lines(1, 12),
         newText: lines(1, 12).replaceFirst('v8 = 8', 'v8 = 80'),
         theme: githubDarkTheme,
@@ -591,7 +611,7 @@ new mode 100755
     final after = [...before]..[3000] = 'final v3000 = 300000;';
     await pump(
       tester,
-      PatchView.fromTexts(
+      PatchView<void>.fromTexts(
         oldText: before.join('\n'),
         newText: after.join('\n'),
         path: 'a.dart',
@@ -626,7 +646,10 @@ new mode 100755
       '-final removedSecond = 2;',
       for (var i = 0; i < 4000; i++) '+final v$i = $i;',
     ].join('\n');
-    await pump(tester, PatchView.fromPatch(patch, theme: githubDarkTheme));
+    await pump(
+      tester,
+      PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
+    );
     InlineSpan row(String text) => tester
         .widgetList<Text>(find.byType(Text))
         .map((t) => t.textSpan)
@@ -706,7 +729,7 @@ new mode 100755
     final longNew = 'final newLine = "${'b' * 120}";\n';
     await pump(
       tester,
-      PatchView.fromTexts(
+      PatchView<void>.fromTexts(
         oldText: longOld,
         newText: longNew,
         path: 'a.dart',
@@ -728,7 +751,7 @@ new mode 100755
     await pump(
       tester,
       const SingleChildScrollView(
-        child: PatchView.fromPatch(
+        child: PatchView<void>.fromPatch(
           patch,
           theme: githubDarkTheme,
           shrinkWrap: true,
@@ -754,17 +777,18 @@ new mode 100755
       SizedBox(
         height: 300,
         child: host(
-          (collapsed, expanded, toggleFile, expandGap) => PatchView.fromTexts(
-            oldText: before,
-            newText: after,
-            path: 'values.dart',
-            theme: githubDarkTheme,
-            scrollController: scroll,
-            collapsed: collapsed,
-            expanded: expanded,
-            onToggleFile: toggleFile,
-            onExpandGap: expandGap,
-          ),
+          (collapsed, expanded, toggleFile, expandGap) =>
+              PatchView<void>.fromTexts(
+                oldText: before,
+                newText: after,
+                path: 'values.dart',
+                theme: githubDarkTheme,
+                scrollController: scroll,
+                collapsed: collapsed,
+                expanded: expanded,
+                onToggleFile: toggleFile,
+                onExpandGap: expandGap,
+              ),
         ),
       ),
     );
@@ -773,7 +797,7 @@ new mode 100755
     scroll.jumpTo(200);
     await tester.pumpAndSettle();
     final gapTop = tester.getTopLeft(gapFinder).dy;
-    final viewTop = tester.getTopLeft(find.byType(PatchView)).dy;
+    final viewTop = tester.getTopLeft(find.byType(PatchView<void>)).dy;
     scroll.jumpTo(scroll.offset + (gapTop - viewTop));
     await tester.pumpAndSettle();
     final beforeOffset = scroll.offset;

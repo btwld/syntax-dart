@@ -1,22 +1,22 @@
 import 'dart:math' as math;
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart'
     show ClearSelectionEvent, RenderAbstractViewport, ViewportOffset;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
 import 'code_rows.dart';
 import 'code_view_controller.dart';
-import 'highlighter_scope.dart';
 import 'highlight_scheduler.dart';
+import 'highlighter_scope.dart';
 import 'indexed_viewport.dart';
+import 'mounted_window_highlights.dart';
 import 'selectable_region.dart';
 import 'selection_chrome.dart';
-import 'mounted_window_highlights.dart';
-import 'window_source.dart';
 import 'styles.dart';
+import 'window_source.dart';
 
 part 'code_lines.dart';
 

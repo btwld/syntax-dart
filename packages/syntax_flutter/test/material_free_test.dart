@@ -86,7 +86,7 @@ void main() {
               builder: (context, setState) => Column(
                 children: [
                   Expanded(
-                    child: PatchView.fromTexts(
+                    child: PatchView<void>.fromTexts(
                       oldText: '',
                       newText: 'new',
                       path: 'a.txt',
@@ -134,7 +134,7 @@ void main() {
         // Open each actual selection overlay and use its copy callback. The
         // patch marker, headers and line numbers must not enter the clipboard.
         for (final (viewType, expected) in [
-          (PatchView, 'new'),
+          (PatchView<void>, 'new'),
           (HighlightedCode, 'alpha\nbeta'),
         ]) {
           final region = find.descendant(
@@ -202,7 +202,7 @@ void main() {
           StatefulBuilder(
             builder: (_, setState) {
               rebuild = setState;
-              return PatchView.fromTexts(
+              return PatchView<void>.fromTexts(
                 oldText: before,
                 newText: before.replaceFirst('line 10', 'changed'),
                 path: 'a.txt',
@@ -271,7 +271,7 @@ void main() {
           Column(
             children: [
               Expanded(
-                child: PatchView.fromTexts(
+                child: PatchView<void>.fromTexts(
                   oldText: 'old\n',
                   newText: 'new',
                   path: 'a.txt',

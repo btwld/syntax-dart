@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/langs/dart.dart';
 import 'package:syntax_core/themes/github_dark.dart';
-import 'package:syntax_flutter/src/patch_highlights.dart';
 import 'package:syntax_flutter/src/mounted_window_highlights.dart';
+import 'package:syntax_flutter/src/patch_highlights.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
 class _CountingList<T> extends ListBase<T> {
@@ -100,7 +100,7 @@ void main() {
             builder: (context, setState) {
               rebuild = setState;
               return SingleChildScrollView(
-                child: PatchView(
+                child: PatchView<void>(
                   files: [file],
                   theme: githubDarkTheme,
                   highlighter: highlighter,
@@ -201,7 +201,7 @@ void main() {
                 builder: (context, setState) {
                   rebuild = setState;
                   return SingleChildScrollView(
-                    child: PatchView(
+                    child: PatchView<void>(
                       files: files,
                       theme: githubDarkTheme,
                       highlighter: highlighter,

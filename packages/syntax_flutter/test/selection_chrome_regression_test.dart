@@ -19,7 +19,7 @@ const _theme = SyntaxTheme(
 );
 
 Widget _surface(bool patch, {SyntaxSelectionChrome? chrome}) => patch
-    ? PatchView.fromTexts(
+    ? PatchView<void>.fromTexts(
         oldText: '',
         newText: 'alpha beta\ngamma delta',
         path: 'a.txt',
@@ -123,7 +123,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(RawMagnifier), findsNothing);
       },
-      variant: TargetPlatformVariant({
+      variant: const TargetPlatformVariant({
         TargetPlatform.android,
         TargetPlatform.iOS,
       }),
@@ -136,7 +136,7 @@ void main() {
     ) async {
       await tester.pumpWidget(
         neutralApp(
-          PatchView.fromTexts(
+          PatchView<void>.fromTexts(
             oldText: '',
             newText: 'alpha beta\ngamma delta',
             path: 'a.txt',

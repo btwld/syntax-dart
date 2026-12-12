@@ -137,7 +137,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       app(
-        PatchView.fromTexts(
+        PatchView<void>.fromTexts(
           oldText: 'old alpha\nold beta\nold gamma',
           newText: 'new alpha\nnew beta\nnew gamma',
           path: 'a.txt',
@@ -169,7 +169,7 @@ void main() {
       final scroll = ScrollController();
       await tester.pumpWidget(
         app(
-          PatchView.fromTexts(
+          PatchView<void>.fromTexts(
             oldText: '',
             newText: lines.join('\n'),
             path: 'a.txt',
@@ -259,7 +259,7 @@ void main() {
       DiffSelectionDetails? details;
       await tester.pumpWidget(
         app(
-          PatchView.fromTexts(
+          PatchView<void>.fromTexts(
             oldText: 'old alpha\nold beta\nold gamma',
             newText: 'new alpha\nnew beta\nnew gamma',
             path: 'a.txt',
@@ -410,7 +410,7 @@ void main() {
     final scroll = ScrollController();
     await tester.pumpWidget(
       app(
-        PatchView(
+        PatchView<void>(
           files: files,
           collapsed: const {1},
           theme: githubDarkTheme,
@@ -459,7 +459,7 @@ void main() {
       app(
         RepaintBoundary(
           key: boundary,
-          child: PatchView.fromTexts(
+          child: PatchView<void>.fromTexts(
             oldText: '',
             newText: List.generate(200, (i) => 'line $i').join('\n'),
             path: 'a.txt',
@@ -525,7 +525,7 @@ void main() {
         StatefulBuilder(
           builder: (_, setState) {
             update = setState;
-            return PatchView.fromTexts(
+            return PatchView<void>.fromTexts(
               oldText: '',
               newText: 'alpha\nbeta',
               path: 'a.txt',
@@ -563,7 +563,7 @@ void main() {
       app(
         SizedBox(
           width: 280,
-          child: PatchView.fromTexts(
+          child: PatchView<void>.fromTexts(
             oldText: '',
             newText: '$long\r\nbeta two\r\ngamma three',
             path: 'a.txt',
@@ -606,7 +606,7 @@ void main() {
               update = setState;
               return RepaintBoundary(
                 key: boundary,
-                child: PatchView(
+                child: PatchView<void>(
                   files: files,
                   theme: githubDarkTheme,
                   highlighter: Highlighter(),
@@ -691,7 +691,7 @@ void main() {
     );
     await tester.pumpWidget(
       app(
-        PatchView(
+        PatchView<void>(
           files: [file],
           theme: githubDarkTheme,
           highlighter: Highlighter(),

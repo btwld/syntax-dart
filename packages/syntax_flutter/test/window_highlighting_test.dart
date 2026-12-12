@@ -134,7 +134,7 @@ void main() {
       final after = [...before]..[3000] = 'final value3000 = 300000;';
       await tester.pumpWidget(
         app(
-          PatchView.fromTexts(
+          PatchView<void>.fromTexts(
             oldText: before.join('\n'),
             newText: after.join('\n'),
             path: 'a.dart',
@@ -170,7 +170,7 @@ void main() {
       ).single;
       await tester.pumpWidget(
         app(
-          PatchView(
+          PatchView<void>(
             files: [file],
             theme: githubDarkTheme,
             highlighter: highlighter,
@@ -258,7 +258,7 @@ void main() {
       ).single;
       await tester.pumpWidget(
         app(
-          PatchView(
+          PatchView<void>(
             files: [file],
             theme: githubDarkTheme,
             highlighter: highlighter,

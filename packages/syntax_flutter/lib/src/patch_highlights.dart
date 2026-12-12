@@ -98,13 +98,8 @@ class PatchWindowHighlights {
             ],
       ),
     )!;
-    final index = number == null
-        ? -1
-        : full != null
-        ? number - 1
-        : hunk == null
-        ? -1
-        : number - (old ? hunk.oldStart : hunk.newStart);
+    final first = full != null ? 1 : (old ? hunk?.oldStart : hunk?.newStart);
+    final index = number == null || first == null ? -1 : number - first;
     final effectiveLanguage =
         language ??
         file.language ??

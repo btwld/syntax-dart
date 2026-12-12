@@ -4,8 +4,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
-import 'package:syntax_flutter/syntax_flutter.dart';
 import 'package:syntax_flutter/src/code_rows.dart';
+import 'package:syntax_flutter/syntax_flutter.dart';
 
 Widget _app(Widget child) => MaterialApp(home: child);
 
