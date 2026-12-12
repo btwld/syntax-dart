@@ -17,7 +17,7 @@ class PatchWindowHighlights {
     maxCodeUnits: 1024 * 1024,
     codeUnits: (source) => source.codeUnits,
   );
-  final _words = <_WordPair, WordChanges>{};
+  final _words = <_WordPair, WordChangeRanges>{};
   int _wordUnits = 0;
   final _output = MountedWindowHighlights();
   var _changeIndexes = Expando<PatchChangeIndex>();
@@ -146,42 +146,27 @@ class PatchWindowHighlights {
 
   List<CharRange> _changes(DiffHunk hunk, DiffLine line, InlineDiffMode mode) {
     final pair = (_changeIndexes[hunk] ??= PatchChangeIndex(
-      hunk.lines,
+      hunk,
     )).pairFor(line);
     if (pair == null) return const [];
     final (before, after) = pair;
-    if (before.text.length > 10000 || after.text.length > 10000) {
+    // Keep oversized strings out of the cache, even its key hashing.
+    if (before.text.length > WordChanges.defaultMaxLineLength ||
+        after.text.length > WordChanges.defaultMaxLineLength) {
       return const [];
     }
-    final key = _WordPair(before, after, mode);
+    final key = (before: before.text, after: after.text, mode: mode);
     final cached = _words.remove(key);
-    if (cached == null) _wordUnits += before.text.length + after.text.length;
+    if (cached == null) _wordUnits += key.before.length + key.after.length;
     final words =
-        cached ??
-        WordChanges.of(
-          FileDiff(
-            oldPath: null,
-            newPath: null,
-            kind: FileDiffKind.modified,
-            hunks: [
-              DiffHunk(
-                oldStart: 1,
-                oldCount: 1,
-                newStart: 1,
-                newCount: 1,
-                lines: [before, after],
-              ),
-            ],
-          ),
-          mode: mode,
-        );
+        cached ?? WordChanges.compare(key.before, key.after, mode: mode);
     _words[key] = words;
     while (_words.length > 256 || _wordUnits > 1024 * 1024) {
       final oldest = _words.keys.first;
       _words.remove(oldest);
-      _wordUnits -= oldest.before.text.length + oldest.after.text.length;
+      _wordUnits -= oldest.before.length + oldest.after.length;
     }
-    return words.rangesFor(line);
+    return line.kind == DiffLineKind.removed ? words.removed : words.added;
   }
 }
 
@@ -238,22 +223,5 @@ final class _HunkIndex {
   }
 }
 
-// WordChanges indexes the original line objects by identity. Value-equal pairs
-// from another snapshot must not reuse those identity-indexed ranges.
-final class _WordPair {
-  _WordPair(this.before, this.after, this.mode);
-
-  final DiffLine before, after;
-  final InlineDiffMode mode;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _WordPair &&
-      identical(before, other.before) &&
-      identical(after, other.after) &&
-      mode == other.mode;
-
-  @override
-  int get hashCode =>
-      Object.hash(identityHashCode(before), identityHashCode(after), mode);
-}
+// Pair-relative ranges can be reused across files and line numbers.
+typedef _WordPair = ({String before, String after, InlineDiffMode mode});

@@ -63,6 +63,44 @@ class WindowSource {
   }
 }
 
+/// Visits styled runs in [start, end), filling gaps with the plain style.
+/// Window ranges are ordered and non-overlapping, so skip earlier lines
+/// with a binary search and visit only the ranges that touch this line.
+void visitWindowStyles(
+  int start,
+  int end,
+  List<StyledRange> ranges,
+  TokenStyle plain,
+  void Function(int start, int end, TokenStyle style) visit,
+) {
+  if (start == end) return;
+  var low = 0;
+  var high = ranges.length;
+  while (low < high) {
+    final mid = (low + high) ~/ 2;
+    if (ranges[mid].end <= start) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  var position = start;
+  for (var i = low; i < ranges.length; i++) {
+    final range = ranges[i];
+    if (range.start >= end) break;
+    if (range.start > position) {
+      visit(position, range.start, plain);
+      position = range.start;
+    }
+    final stop = math.min(end, range.end);
+    if (stop > position) {
+      visit(position, stop, range.style);
+      position = stop;
+    }
+  }
+  if (position < end) visit(position, end, plain);
+}
+
 /// Splits a line into syntax and changed-word segments, preserving plain gaps.
 List<DiffSegment> windowSegments(
   String text,
@@ -72,42 +110,14 @@ List<DiffSegment> windowSegments(
   List<CharRange> changes = const [],
 ]) {
   if (text.isEmpty) return const [];
-  final colors = <StyledRange>[];
-  var position = offset;
-  for (final range in ranges ?? const <StyledRange>[]) {
-    if (range.end <= offset) continue;
-    if (range.start >= offset + text.length) break;
-    final start = math.max(offset, range.start);
-    final end = math.min(offset + text.length, range.end);
-    if (start > position) colors.add(StyledRange(position, start, plain));
-    colors.add(StyledRange(start, end, range.style));
-    position = end;
-  }
-  if (position < offset + text.length) {
-    colors.add(StyledRange(position, offset + text.length, plain));
-  }
-  final segments = <DiffSegment>[];
-  for (final range in colors) {
-    var start = range.start - offset;
-    final end = range.end - offset;
-    for (final change in changes) {
-      if (change.end <= start) continue;
-      if (change.start >= end) break;
-      if (change.start > start) {
-        segments.add(
-          DiffSegment(text.substring(start, change.start), range.style),
-        );
-        start = change.start;
-      }
-      final stop = math.min(change.end, end);
-      segments.add(
-        DiffSegment(text.substring(start, stop), range.style, changed: true),
-      );
-      start = stop;
-    }
-    if (start < end) {
-      segments.add(DiffSegment(text.substring(start, end), range.style));
-    }
-  }
-  return segments;
+  final builder = DiffSegmentBuilder(changes);
+  visitWindowStyles(
+    offset,
+    offset + text.length,
+    ranges ?? const [],
+    plain,
+    (start, end, style) =>
+        builder.add(text, style, start: start - offset, end: end - offset),
+  );
+  return builder.segments;
 }

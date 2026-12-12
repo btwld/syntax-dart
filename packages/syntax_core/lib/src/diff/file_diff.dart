@@ -107,6 +107,36 @@ final class DiffHunk {
   /// The hunk's lines, in order.
   final List<DiffLine> lines;
 
+  /// Consecutive removals followed by additions, skipping context.
+  ///
+  /// Each run spans `[start, end)` in [lines]. The added lines begin at
+  /// `addedStart`. Either side may be empty. Pair lines by position up to
+  /// the length of the shorter side (`pairs`).
+  Iterable<({int start, int addedStart, int end, int pairs})>
+  get changes sync* {
+    var i = 0;
+    while (i < lines.length) {
+      if (lines[i].kind == DiffLineKind.context) {
+        i++;
+        continue;
+      }
+      final start = i;
+      while (i < lines.length && lines[i].kind == DiffLineKind.removed) {
+        i++;
+      }
+      final addedStart = i;
+      while (i < lines.length && lines[i].kind == DiffLineKind.added) {
+        i++;
+      }
+      yield (
+        start: start,
+        addedStart: addedStart,
+        end: i,
+        pairs: math.min(addedStart - start, i - addedStart),
+      );
+    }
+  }
+
   /// The hunk header as git prints it, for example
   /// `@@ -12,7 +12,9 @@ class Foo`. A count of 1 is left out: `@@ -3 +3 @@`.
   String get header =>
