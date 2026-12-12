@@ -1,17 +1,64 @@
 import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
+import 'highlight_scheduler.dart';
+import 'window_source.dart';
+
 /// View-owned styled output, independent of the scheduler's input LRU.
 /// Mounted rows pin their windows; at most eight unmounted windows are kept.
 class MountedWindowHighlights extends MountedResourceCache<List<StyledRange>> {
+  /// Matches scheduled requests to the window keys retained by this view.
+  MountedWindowHighlights(this.scheduler);
+
+  /// A view may use synchronous highlighting until its first large source.
+  final HighlightWindowScheduler? Function() scheduler;
+
+  bool _pruneScheduled = false;
+
+  @override
+  void _onUnpinned() {
+    if (_pruneScheduled) return;
+    _pruneScheduled = true;
+    // Recycling can release a window and mount another row from that same
+    // window in one frame. Only prune against the final set of mounted rows.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pruneScheduled = false;
+      scheduler()?.cancelUnmounted((r) => _pins.containsKey(r.coordinates));
+    });
+  }
+
   /// Number of distinct windows needed by mounted rows.
   int get mountedWindows => mountedEntries;
 
-  /// Returns retained output before requesting work from [load].
+  /// Keep ranges without retaining a completed request's source.
+  void accept(HighlightWindowResult result) =>
+      remember(result.request.coordinates, result.ranges);
+
+  /// Build a request only on a miss. In particular, a retained patch window
+  /// may outlive its large joined source string.
   List<StyledRange>? rangesFor(
-    Object key,
-    List<StyledRange>? Function() load,
-  ) => resourceFor(key, load);
+    WindowSource source,
+    int line,
+    String id,
+    int revision,
+    String language, {
+    int windowSize = WindowSource.windowSize,
+  }) {
+    final (start, end) = source.bounds(line, size: windowSize);
+    return resourceFor(
+      (id, revision, language, start, end),
+      () => scheduler()!.rangesFor(
+        HighlightWindowRequest(
+          fileId: id,
+          revision: revision,
+          language: language,
+          startLine: start,
+          endLine: end,
+          code: source.code,
+        ),
+      ),
+    );
+  }
 }
 
 /// Resources follow mounted row lifetimes, with bounded unmounted retention.
@@ -68,12 +115,15 @@ class MountedResourceCache<T extends Object> {
     _unpinned.clear();
   }
 
+  void _onUnpinned() {}
+
   void _updatePins(Set<Object> before, Set<Object> after) {
     for (final key in before.difference(after)) {
       final remaining = _pins[key]! - 1;
       if (remaining == 0) {
         _pins.remove(key);
         if (_ready.containsKey(key)) _unpinned.add(key);
+        _onUnpinned();
       } else {
         _pins[key] = remaining;
       }

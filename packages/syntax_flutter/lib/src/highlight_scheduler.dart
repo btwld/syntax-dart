@@ -3,6 +3,14 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:syntax_core/syntax.dart';
 
+/// Coordinates for mounted output. The scheduler also checks exact source
+/// contents, highlighter configuration and theme before accepting results.
+extension WindowCoordinates on HighlightWindowRequest {
+  /// Identifies a window without keeping its source text alive.
+  (String, int, String, int, int) get coordinates =>
+      (fileId, revision, language, startLine, endLine);
+}
+
 /// Runs a window locally, in an isolate, or through an application worker.
 ///
 /// Implementations must echo the request, theme and grammar revision in their
@@ -72,15 +80,8 @@ final class HighlightWindowScheduler {
   // Keep failure metadata without retaining the source outside the code-unit
   // budget. Otherwise a repaint can continuously requeue a failed window and
   // evict another visible window before the other window runs.
-  Object _failureKey(HighlightWindowRequest request) => (
-    request.fileId,
-    request.revision,
-    request.language,
-    request.startLine,
-    request.endLine,
-    request.code.length,
-    request.code.hashCode,
-  );
+  Object _failureKey(HighlightWindowRequest request) =>
+      (request.coordinates, request.code.length, request.code.hashCode);
 
   /// Number of retained windows, including inflight calls.
   int get entryCount => _entries.length;
@@ -133,12 +134,8 @@ final class HighlightWindowScheduler {
       }
     }
     final key = (
-      request.fileId,
-      request.revision,
+      request.coordinates,
       request.code,
-      request.language,
-      request.startLine,
-      request.endLine,
       _highlighter,
       _revision,
       _theme,
@@ -243,12 +240,8 @@ final class HighlightWindowScheduler {
 
   bool _matches(HighlightWindowResult result, _Job job) {
     final a = result.request, b = job.request;
-    return a.fileId == b.fileId &&
-        a.revision == b.revision &&
+    return a.coordinates == b.coordinates &&
         a.code == b.code &&
-        a.language == b.language &&
-        a.startLine == b.startLine &&
-        a.endLine == b.endLine &&
         result.grammarRevision == job.revision &&
         result.theme == job.theme;
   }
@@ -262,6 +255,19 @@ final class HighlightWindowScheduler {
     }
     _entries.clear();
     _failedWindows.clear();
+  }
+}
+
+/// Integrates the scheduler with the lifetime of rows in a Flutter viewport.
+extension MountedWindowScheduling on HighlightWindowScheduler {
+  /// Drops queued windows and signals cancellation to a stale active worker.
+  /// Keep ready results in the LRU for revisits, and keep counting an active
+  /// call until it settles, even if the executor ignores cancellation.
+  void cancelUnmounted(bool Function(HighlightWindowRequest) isMounted) {
+    for (final entry in _entries.entries.toList()) {
+      final job = entry.value;
+      if (!job.done && !isMounted(job.request)) _discard(entry.key);
+    }
   }
 }
 

@@ -74,9 +74,13 @@ final result = await highlightWindow(
 
 Calls share bounded raw tokens and grammar checkpoints per highlighter. Exact
 content, source revision, language and grammar registration revision identify
-cached input; changing only the theme reuses raw tokens. Use
+cached input. Changing only the theme reuses raw tokens. Use
 `HighlightWindowCache` for explicit limits, work counters and `clear()`.
-Cancellation cannot interrupt a single synchronous regex match.
+
+Checkpoints record grammar state every 64 lines. By default a slice yields
+after 2,048 lines or about six milliseconds, whichever comes first, if there
+is work left. The time check runs between lines. A single synchronous regex
+match can take longer and cannot be interrupted.
 
 ### Bundled grammars and themes
 

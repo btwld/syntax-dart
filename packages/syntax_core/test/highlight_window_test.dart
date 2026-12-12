@@ -41,19 +41,21 @@ void main() {
   List<StyledRange> expected(
     String code,
     int start,
-    int end, [
-    SyntaxTheme? theme,
-  ]) {
+    int end, {
+    List<StyledRange>? reference,
+  }) {
     final offsets = [0];
     for (var i = code.indexOf('\n'); i >= 0; i = code.indexOf('\n', i + 1)) {
       offsets.add(i + 1);
     }
-    return highlighter
-        .highlightRanges(
+    final ranges =
+        reference ??
+        highlighter.highlightRanges(
           code,
           language: 'dart',
-          theme: theme ?? githubDarkTheme,
-        )
+          theme: githubDarkTheme,
+        );
+    return ranges
         .where(
           (r) =>
               r.start >= offsets[start] &&
@@ -112,14 +114,19 @@ void main() {
               ? 'end */'
               : 'final value$i = $i;',
       ].join('\n');
+      // All four windows compare against the same full, synchronous
+      // tokenization. Only the palette changes for the third assertion.
+      final document = TokenizedDocument(highlighter.grammar('dart'))
+        ..update(source);
+      final dark = document.ranges(githubDarkTheme);
       expect(
         (await run(request(source, 9000, 9040), cache: cache)).ranges,
-        expected(source, 9000, 9040),
+        expected(source, 9000, 9040, reference: dark),
       );
       final before = cache.tokenizedLines;
       expect(
         (await run(request(source, 9010, 9060), cache: cache)).ranges,
-        expected(source, 9010, 9060),
+        expected(source, 9010, 9060, reference: dark),
       );
       expect(cache.tokenizedLines - before, lessThan(150));
       final after = cache.tokenizedLines;
@@ -129,7 +136,12 @@ void main() {
           cache: cache,
           theme: githubLightTheme,
         )).ranges,
-        expected(source, 9010, 9060, githubLightTheme),
+        expected(
+          source,
+          9010,
+          9060,
+          reference: document.ranges(githubLightTheme),
+        ),
       );
       expect(cache.tokenizedLines, after);
       for (var i = 9060; i < 9900; i += 60) {
@@ -139,7 +151,7 @@ void main() {
       expect(cache.checkpoints, lessThanOrEqualTo(2048));
       expect(
         (await run(request(source, 8990, 9060), cache: cache)).ranges,
-        expected(source, 8990, 9060),
+        expected(source, 8990, 9060, reference: dark),
       );
     },
   );
@@ -201,6 +213,43 @@ void main() {
       expect(cache.entryCount, 0);
       expect(cache.cachedLines, 0);
       expect(cache.checkpoints, 0);
+    },
+  );
+
+  test(
+    'a slice ending on the last line never waits for another frame',
+    () async {
+      var yields = 0;
+      final cache = HighlightWindowCache(
+        sliceLines: 1,
+        yieldControl: () async {
+          yields++;
+        },
+      );
+      const source = '/*\ninside\n*/';
+      final window = request(source, 2, 3);
+      final result = await run(window, cache: cache);
+      expect(yields, 2);
+      expect(result.ranges, expected(source, 2, 3));
+      yields = 0;
+      expect((await run(window, cache: cache)).ranges, result.ranges);
+      expect(yields, 0);
+    },
+  );
+
+  test(
+    'larger default slices retain 64-line checkpoints inside a comment',
+    () async {
+      final cache = HighlightWindowCache();
+      expect(cache.sliceLines, 2048);
+      final source = '/*\r\n${'x\r\n' * 2100}*/';
+      await run(request(source, 2100, 2102), cache: cache);
+      final before = cache.tokenizedLines;
+      // Resume from the preceding 64-line checkpoint (1984), even though
+      // the entire previous slice may have finished without yielding.
+      final result = await run(request(source, 1985, 1986), cache: cache);
+      expect(cache.tokenizedLines - before, 2);
+      expect(result.ranges, expected(source, 1985, 1986));
     },
   );
 
