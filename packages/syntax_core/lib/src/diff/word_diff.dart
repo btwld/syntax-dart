@@ -6,7 +6,9 @@ import 'myers.dart';
 /// A half-open range of UTF-16 offsets within a line.
 typedef CharRange = ({int start, int end});
 
-/// Inline comparison policy, independent of the surrounding line diff.
+/// UTF-16 ranges relative to the removed and added lines of a single pair.
+typedef WordChangeRanges = ({List<CharRange> removed, List<CharRange> added});
+
 /// Granularity of bounded inline change highlighting.
 enum InlineDiffMode {
   /// Compare individual word and punctuation tokens.
@@ -40,46 +42,51 @@ final class WordChanges {
   /// The changed ranges in [line], or an empty list.
   List<CharRange> rangesFor(DiffLine line) => _ranges[line] ?? const [];
 
+  /// Default limit in UTF-16 code units per line for inline comparisons.
+  static const defaultMaxLineLength = 10000;
+
+  /// Compares one removed line with one added line, without line endings.
+  ///
+  /// Both lists are empty if emphasis is disabled, the lines share too little
+  /// text, or either exceeds [maxLineLength]. Set the limit to 0 to disable it.
+  static WordChangeRanges compare(
+    String before,
+    String after, {
+    InlineDiffMode mode = InlineDiffMode.mergedWords,
+    int maxLineLength = defaultMaxLineLength,
+  }) {
+    if (mode == InlineDiffMode.none ||
+        (maxLineLength > 0 &&
+            (before.length > maxLineLength || after.length > maxLineLength)) ||
+        before == after) {
+      return const (removed: [], added: []);
+    }
+    return _compare(before, after, mode);
+  }
+
   /// Computes word changes for every hunk in [diff].
   factory WordChanges.of(
     FileDiff diff, {
     InlineDiffMode mode = InlineDiffMode.mergedWords,
-    int maxLineLength = 10000,
+    int maxLineLength = defaultMaxLineLength,
   }) {
+    if (mode == InlineDiffMode.none) return WordChanges._(const {});
     final ranges = Map<DiffLine, List<CharRange>>.identity();
     for (final hunk in diff.hunks) {
       final lines = hunk.lines;
-      var i = 0;
-      while (i < lines.length) {
-        final removedStart = i;
-        while (i < lines.length && lines[i].kind == DiffLineKind.removed) {
-          i++;
-        }
-        final addedStart = i;
-        while (i < lines.length && lines[i].kind == DiffLineKind.added) {
-          i++;
-        }
-        final pairs = (addedStart - removedStart) < (i - addedStart)
-            ? addedStart - removedStart
-            : i - addedStart;
+      for (final (:start, :addedStart, :pairs, end: _) in hunk.changes) {
         for (var p = 0; p < pairs; p++) {
-          final removed = lines[removedStart + p];
+          final removed = lines[start + p];
           final added = lines[addedStart + p];
-          if (mode == InlineDiffMode.none ||
-              (maxLineLength > 0 &&
-                  (removed.text.length > maxLineLength ||
-                      added.text.length > maxLineLength))) {
-            continue;
-          }
-          final (oldRanges, newRanges) = _compare(
+          final changes = compare(
             removed.text,
             added.text,
-            mode,
+            mode: mode,
+            maxLineLength: maxLineLength,
           );
-          if (oldRanges.isNotEmpty) ranges[removed] = oldRanges;
-          if (newRanges.isNotEmpty) ranges[added] = newRanges;
+          if (changes.removed.isNotEmpty) ranges[removed] = changes.removed;
+          if (changes.added.isNotEmpty) ranges[added] = changes.added;
         }
-        if (i == removedStart) i++; // a context line
       }
     }
     return WordChanges._(ranges);
@@ -92,11 +99,7 @@ final RegExp _word = RegExp(r'[\p{L}\p{N}_]+|\s+|.', unicode: true);
 /// rewritten and gets no word ranges.
 const _minSimilarity = 0.5;
 
-(List<CharRange>, List<CharRange>) _compare(
-  String a,
-  String b,
-  InlineDiffMode mode,
-) {
+WordChangeRanges _compare(String a, String b, InlineDiffMode mode) {
   final pattern = mode == InlineDiffMode.character
       ? RegExp(r'[\s\S]', unicode: true)
       : _word;
@@ -128,7 +131,7 @@ const _minSimilarity = 0.5;
 
   final longest = math.max(_visibleLength(a), _visibleLength(b));
   if (longest == 0 || shared / longest < _minSimilarity) {
-    return (const [], const []);
+    return const (removed: [], added: []);
   }
   List<CharRange> finish(List<CharRange> ranges, String text) {
     if (ranges.isEmpty) return const [];
@@ -138,7 +141,7 @@ const _minSimilarity = 0.5;
     return mode == InlineDiffMode.mergedWords ? _merge(ranges, text) : ranges;
   }
 
-  return (finish(oldChanged, a), finish(newChanged, b));
+  return (removed: finish(oldChanged, a), added: finish(newChanged, b));
 }
 
 final RegExp _space = RegExp(r'\s');

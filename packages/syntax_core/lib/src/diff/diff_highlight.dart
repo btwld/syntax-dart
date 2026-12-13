@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import '../document.dart';
@@ -204,37 +205,17 @@ final class HighlightedDiff {
   /// expanded line of a parsed patch, is one plain segment.
   List<DiffSegment> segmentsFor(DiffLine line, [WordChanges? words]) {
     if (line.text.isEmpty) return const [];
-    var tokens = tokensFor(line);
-    // Not tokenized yet, or outside the hunks: one plain token, so changed
-    // words are still marked.
+    final tokens = tokensFor(line);
+    final builder = DiffSegmentBuilder(words?.rangesFor(line) ?? const []);
     if (tokens.isEmpty) {
-      tokens = [ThemedToken(line.text, 0, _plain, _plainScopes)];
-    }
-    final ranges = words?.rangesFor(line) ?? const <CharRange>[];
-    final segments = <DiffSegment>[];
-    var r = 0;
-    for (final token in tokens) {
-      final end = token.offset + token.text.length;
-      var pos = token.offset;
-      while (pos < end) {
-        while (r < ranges.length && ranges[r].end <= pos) {
-          r++;
-        }
-        final inRange = r < ranges.length && ranges[r].start <= pos;
-        final next = inRange
-            ? math.min(end, ranges[r].end)
-            : (r < ranges.length ? math.min(end, ranges[r].start) : end);
-        segments.add(
-          DiffSegment(
-            token.text.substring(pos - token.offset, next - token.offset),
-            token.style,
-            changed: inRange,
-          ),
-        );
-        pos = next;
+      // Keep changed words visible while tokenization is pending.
+      builder.add(line.text, _plain);
+    } else {
+      for (final token in tokens) {
+        builder.add(token.text, token.style, offset: token.offset);
       }
     }
-    return segments;
+    return builder.segments;
   }
 }
 
@@ -252,7 +233,14 @@ final class DiffHighlightCache {
     required this.theme,
     this.language,
     this.inlineDiffMode = InlineDiffMode.mergedWords,
-  });
+    this.maxEntries,
+    this.maxCodeUnits,
+  }) {
+    if ((maxEntries != null && maxEntries! < 1) ||
+        (maxCodeUnits != null && maxCodeUnits! < 1)) {
+      throw ArgumentError('Cache limits must be positive');
+    }
+  }
 
   /// Provides the grammars.
   final Highlighter highlighter;
@@ -266,6 +254,71 @@ final class DiffHighlightCache {
   /// Inline comparison used by all consumers of this cache.
   final InlineDiffMode inlineDiffMode;
 
+  /// Optional limit on retained files, evicting the least recently used first.
+  final int? maxEntries;
+
+  /// Optional limit on retained source UTF-16 units. One oversize file is
+  /// allowed alone. Both syntax and
+  /// word changes are evicted together.
+  final int? maxCodeUnits;
+
+  final _retained = LinkedHashMap<FileDiff, int>.identity();
+
+  /// Number of files with retained highlighting or word changes.
+  int get entryCount => _retained.length;
+
+  /// Source size charged to retained files, counting each source once.
+  /// Exact full-text lengths take precedence over line-based estimates.
+  int get retainedCodeUnits => _retained.values.fold(0, (n, size) => n + size);
+
+  void _touch(FileDiff file) {
+    final cachedCost = _retained.remove(file);
+    _retained[file] = cachedCost ?? _sourceCodeUnits(file);
+    _trim(keep: file);
+  }
+
+  int _sourceCodeUnits(FileDiff file) {
+    // Full text and split lines describe the same source. Prefer exact text
+    // lengths, otherwise use the available line representation as an estimate.
+    int? knownCost(String? text, List<String>? lines) =>
+        text?.length ?? lines?.fold<int>(0, (n, line) => n + line.length + 1);
+    final old = knownCost(file.oldText, file.oldLines);
+    final newer = knownCost(file.newText, file.newLines);
+    int hunkCost([bool? oldSide]) {
+      var units = 0;
+      for (final hunk in file.hunks) {
+        for (final line in hunk.lines) {
+          if (oldSide == null ||
+              (oldSide
+                  ? line.kind != DiffLineKind.added
+                  : line.kind != DiffLineKind.removed)) {
+            units += line.text.length + 1;
+          }
+        }
+      }
+      return units;
+    }
+
+    // Parsed patches retain their hunk text once. For partially supplied
+    // sources, estimate only the side without full text or a line list.
+    return old == null && newer == null
+        ? hunkCost()
+        : (old ?? hunkCost(true)) + (newer ?? hunkCost(false));
+  }
+
+  void _trim({FileDiff? keep}) {
+    while (_retained.length > 1 &&
+        ((maxEntries != null && _retained.length > maxEntries!) ||
+            (maxCodeUnits != null && retainedCodeUnits > maxCodeUnits!))) {
+      final candidates = _retained.keys.where((file) => !identical(file, keep));
+      if (candidates.isEmpty) break;
+      final oldest = candidates.first;
+      _retained.remove(oldest);
+      _highlights.remove(oldest);
+      _words.remove(oldest);
+    }
+  }
+
   final Map<FileDiff, (Grammar?, HighlightedDiff)> _highlights = Map.identity();
   final Map<FileDiff, WordChanges> _words = Map.identity();
 
@@ -274,6 +327,7 @@ final class DiffHighlightCache {
   /// With a [budget], a file not highlighted yet gets at most that long,
   /// and [tokenize] finishes it. Without one, the file is finished now.
   HighlightedDiff highlighted(FileDiff file, {Duration? budget}) {
+    _touch(file);
     final grammar = HighlightedDiff._grammarFor(file, highlighter, language);
     if (_highlights[file] case (
       final cached,
@@ -307,12 +361,58 @@ final class DiffHighlightCache {
   }
 
   /// [file]'s changed words.
-  WordChanges words(FileDiff file) =>
-      _words[file] ??= WordChanges.of(file, mode: inlineDiffMode);
+  WordChanges words(FileDiff file) {
+    _touch(file);
+    return _words[file] ??= WordChanges.of(file, mode: inlineDiffMode);
+  }
 
   /// [line] of [file] as styled segments, with its changed words marked.
   List<DiffSegment> segmentsFor(FileDiff file, DiffLine line) =>
       highlighted(file).segmentsFor(line, words(file));
+}
+
+/// Splits the styled runs of one line at its changed-word boundaries.
+/// Both the runs and changes are ordered, disjoint UTF-16 ranges.
+final class DiffSegmentBuilder {
+  /// Starts a line with the given line-relative changes.
+  DiffSegmentBuilder(this._changes);
+
+  final List<CharRange> _changes;
+  int _next = 0;
+
+  /// The accumulated segments in source order.
+  final segments = <DiffSegment>[];
+
+  /// Appends `text[start:end]` with [style]. [offset] is the line-relative
+  /// position of the first code unit of [text], even when [start] is nonzero.
+  void add(
+    String text,
+    TokenStyle style, {
+    int offset = 0,
+    int start = 0,
+    int? end,
+  }) {
+    var position = start + offset;
+    final limit = (end ?? text.length) + offset;
+    while (position < limit) {
+      while (_next < _changes.length && _changes[_next].end <= position) {
+        _next++;
+      }
+      final range = _next < _changes.length ? _changes[_next] : null;
+      final changed = range != null && range.start <= position;
+      final stop = range == null
+          ? limit
+          : math.min(limit, changed ? range.end : range.start);
+      segments.add(
+        DiffSegment(
+          text.substring(position - offset, stop - offset),
+          style,
+          changed: changed,
+        ),
+      );
+      position = stop;
+    }
+  }
 }
 
 /// A piece of a diff line with one style. [changed] marks the words that

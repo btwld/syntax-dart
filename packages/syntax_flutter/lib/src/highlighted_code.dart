@@ -1,13 +1,24 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ViewportOffset;
+import 'package:flutter/rendering.dart'
+    show ClearSelectionEvent, RenderAbstractViewport, ViewportOffset;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
 import 'code_rows.dart';
+import 'code_view_controller.dart';
+import 'highlight_scheduler.dart';
 import 'highlighter_scope.dart';
+import 'indexed_viewport.dart';
+import 'mounted_window_highlights.dart';
+import 'selectable_region.dart';
+import 'selection_chrome.dart';
 import 'styles.dart';
+import 'window_source.dart';
+
+part 'code_lines.dart';
 
 /// Read-only, syntax-highlighted code.
 ///
@@ -23,13 +34,13 @@ import 'styles.dart';
 /// lines on screen. Inside another scroll view, where the height is
 /// unbounded, every line is laid out; give a large file a height, for
 /// example with [Expanded] or [SizedBox]. Code longer than 200 lines can't
-/// report intrinsic sizes, so it can't sit inside [IntrinsicHeight] or an
-/// [AlertDialog]'s content.
+/// report intrinsic sizes, so it can't sit inside [IntrinsicHeight] or
+/// a dialog's content.
 ///
-/// When only the lines on screen are laid out, a large file is tokenized
-/// a slice at a time between frames, top first, and lines show plain until
-/// their colors are ready. Otherwise every line is laid out anyway, so the
-/// code is tokenized at once and laid out once.
+/// Large files highlight requested visible windows in cooperative slices.
+/// Grammar state advances before each window without retaining offscreen styled
+/// output. Lines show plain until their colors are ready. Small files use an
+/// incremental document unless [executor] is supplied.
 ///
 /// Copying a selection copies the lines between its ends, including lines
 /// scrolled out of view.
@@ -44,21 +55,66 @@ import 'styles.dart';
 class HighlightedCode extends StatefulWidget {
   /// Shows [code] highlighted as [language] in [theme].
   const HighlightedCode(
-    this.code, {
+    String code, {
     super.key,
     required this.language,
     required this.theme,
     this.highlighter,
+    this.executor,
     this.textStyle,
     this.padding = const EdgeInsets.all(16),
     this.lineNumbers = false,
     this.selectable = true,
+    this.selectionChrome,
     this.softWrap = false,
     this.borderRadius,
-  });
+    this.lineBackgroundBuilder,
+    this.gutterBuilder,
+  }) : _source = code,
+       controller = null;
+
+  /// Shows the source, selection and reveal requests of [controller].
+  ///
+  /// The caller owns the controller and must dispose it. Individual source
+  /// lines are virtualized when the view has a bounded height.
+  const HighlightedCode.controlled({
+    super.key,
+    required CodeViewController this.controller,
+    required this.language,
+    required this.theme,
+    this.highlighter,
+    this.executor,
+    this.textStyle,
+    this.padding = const EdgeInsets.all(16),
+    this.lineNumbers = false,
+    this.selectable = true,
+    this.selectionChrome,
+    this.softWrap = false,
+    this.borderRadius,
+    this.lineBackgroundBuilder,
+    this.gutterBuilder,
+  }) : _source = null;
+
+  final String? _source;
 
   /// The code to show.
-  final String code;
+  String get code => controller?.code ?? _source!;
+
+  /// Caller-owned source controller, or `null` for the source constructor.
+  final CodeViewController? controller;
+
+  /// Background of each zero-based source line, including wrapped continuations.
+  /// A `null` color leaves the theme background visible.
+  /// Controller line selection is painted over this color.
+  final Color? Function(int line)? lineBackgroundBuilder;
+
+  /// Optional content beside each zero-based source line, before its number.
+  ///
+  /// The slot is 24 logical pixels wide whenever a builder is supplied,
+  /// including when it returns `null`. It stays fixed during horizontal
+  /// scrolling and is excluded from copied source. Keep markers within the
+  /// base line height; their height does not change source-line geometry.
+  final Widget? Function(BuildContext context, int line)? gutterBuilder;
 
   /// Language name, alias or scope name, as registered on the highlighter.
   final String language;
@@ -68,6 +124,11 @@ class HighlightedCode extends StatefulWidget {
 
   /// Defaults to the nearest [HighlighterScope].
   final Highlighter? highlighter;
+
+  /// Optional window executor, for example an application-owned worker.
+  /// Calls are serialized and late or stale results are discarded. The default
+  /// cooperatively highlights visible windows for large sources.
+  final HighlightExecutor? executor;
 
   /// Base text style. Defaults to [defaultCodeTextStyle]. Its color is
   /// replaced by the theme's foreground.
@@ -82,8 +143,14 @@ class HighlightedCode extends StatefulWidget {
   /// Allows the text to be selected and copied.
   final bool selectable;
 
-  /// Wraps long lines instead of scrolling horizontally. Line numbers are
-  /// not shown when wrapping, because wrapped lines would misalign them.
+  /// Selection handles, context menu and action rendering.
+  ///
+  /// Defaults to widgets-only controls that need no app theme or icon font.
+  final SyntaxSelectionChrome? selectionChrome;
+
+  /// Wraps long lines instead of scrolling horizontally. With a controller
+  /// or line slots, numbers align with the first visual row of each source
+  /// line. The block renderer otherwise hides numbers when wrapping.
   final bool softWrap;
 
   /// Rounds the background's corners.
@@ -97,22 +164,37 @@ class HighlightedCode extends StatefulWidget {
 /// [LayoutBuilder], so it keeps intrinsic sizes.
 const _buildAllUpTo = 200;
 
-/// How long a frame spends tokenizing: while it builds, and again after
-/// it, until the code is done.
-const _sliceBudget = Duration(milliseconds: 6);
-
 class _HighlightedCodeState extends State<HighlightedCode> {
-  /// [HighlightedCode.code] split into lines, without `\r`.
-  String? _code;
-  List<String> _lines = const [];
+  WindowSource? _source;
+  WindowSource get _lines => _source!;
 
   Object? _documentKey;
   TokenizedDocument? _document;
-  bool _slicing = false;
+  bool _windowed = false;
+  int _windowSize = WindowSource.windowSize;
+  HighlightWindowScheduler? _windows;
+  late final _windowOutput = MountedWindowHighlights(() => _windows);
+  Object? _windowKey;
+  final _windowSpans = <int, (List<StyledRange>, TextSpan)>{};
+  final _recentBlocks = <int>{};
+  int _revision = 0;
+  bool _repaintScheduled = false;
+
+  void _highlightChanged() {
+    if (!mounted || _repaintScheduled) return;
+    _repaintScheduled = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _repaintScheduled = false;
+        if (mounted) setState(() {});
+      })
+      ..ensureVisualUpdate();
+  }
 
   /// Styles and spans for the current theme and text style.
   Object? _stylesKey;
   late TokenTextStyles _styles;
+  late TokenStyle _plainStyle;
   late StrutStyle _strut;
   late TextStyle _numberStyle;
   late double _lineHeight;
@@ -121,26 +203,47 @@ class _HighlightedCodeState extends State<HighlightedCode> {
 
   /// Measurements and plain spans for the current styles and lines.
   Object? _metricsKey;
-  List<TextSpan?> _plainSpans = const [];
+  final _plainSpans = <int, TextSpan>{};
   LineWidths _widths = LineWidths(0, guessBlock: 0);
 
   /// Built blocks, reused while their lines' spans are the same.
   Object? _blocksKey;
-  List<(List<TextSpan>, CodeBlock)?> _blocks = const [];
+  final _blocks = <int, (List<TextSpan>, CodeBlock)>{};
 
   final _horizontal = ScrollController();
   final _selection = CodeSelectionDelegate();
 
-  /// Blocks left as they were when their colors arrived, because part of
-  /// the selection was in them: a paragraph whose spans change shape loses
-  /// its selection. They take their colors once the selection leaves.
+  bool get _perLine =>
+      widget.controller != null ||
+      widget.lineBackgroundBuilder != null ||
+      widget.gutterBuilder != null;
+  int get _blockSize => _perLine ? 1 : linesPerBlock;
+  Object? _sourceIdentity;
+
+  /// Paragraphs held unchanged while any selection is active, including
+  /// neighboring blocks whose recoloring could shift selection indexes.
+  /// They take their colors when the selection clears.
   final _held = <int>{};
 
   @override
   void initState() {
     super.initState();
     _selection.onSelectedBlocksChanged = _releaseHeld;
+    widget.controller?.addListener(_controllerChanged);
     PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  void _controllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(HighlightedCode oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_controllerChanged);
+      widget.controller?.addListener(_controllerChanged);
+    }
   }
 
   /// A font that loads later, such as one fetched at run time, changes the
@@ -150,13 +253,33 @@ class _HighlightedCodeState extends State<HighlightedCode> {
   /// Bumped when system fonts change, so everything measured is again.
   var _fonts = 0;
 
+  // Keep the plain previews only as long as their cached paragraph.
+  void _forgetBlock(int index) {
+    _blocks.remove(index);
+    if (_plainSpans.isEmpty) return;
+    final first = index * _blockSize;
+    for (var i = 0; i < _blockSize; i++) {
+      _plainSpans.remove(first + i);
+    }
+  }
+
   void _releaseHeld() {
-    final released = [
-      for (final block in _held)
-        if (!_selection.isSelected(block)) block,
-    ];
+    if (_perLine) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    // Changing a nearby paragraph during a drag also changes Flutter's
+    // selection indexes, before that paragraph reports its own selection.
+    if (_selection.hasSelection) return;
+    final released = _held.toList();
     if (released.isEmpty) return;
     _held.removeAll(released);
+    if (_windowed) {
+      for (final block in released) {
+        if (!_recentBlocks.contains(block)) _forgetBlock(block);
+      }
+    }
     // Selection changes arrive during event handling and layout, so the
     // rebuild waits for the frame to end.
     SchedulerBinding.instance
@@ -168,64 +291,90 @@ class _HighlightedCodeState extends State<HighlightedCode> {
 
   @override
   void dispose() {
+    widget.controller?.removeListener(_controllerChanged);
     PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    _windows?.dispose();
     _horizontal.dispose();
-    _selection.dispose();
+    _selection
+      ..onSelectedBlocksChanged = null
+      ..dispose();
     super.dispose();
   }
 
   void _syncCode() {
-    if (widget.code == _code) return;
-    _code = widget.code;
-    final lines = widget.code.split('\n');
-    _lines = [
-      for (final line in lines)
-        line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
-    ];
-    // Copies take the code's own line breaks.
-    _selection.lines = lines;
+    final identity = (
+      widget.controller,
+      widget.controller?.revision,
+      widget.code,
+      _blockSize,
+    );
+    if (identity != _sourceIdentity) {
+      _sourceIdentity = identity;
+      _selection.dispatchSelectionEvent(const ClearSelectionEvent());
+      _selection.blockSize = _blockSize;
+      _held.clear();
+    }
+    final controlled = widget.controller?.source;
+    if (controlled != null
+        ? identical(controlled, _source)
+        : widget.code == _source?.code) {
+      return;
+    }
+    _source = controlled ?? WindowSource(widget.code);
+    _revision++;
+    _windowSpans.clear();
+    _windowOutput.clear();
+    _windows?.clear();
+    _selection.lines = _lines.rawLines;
   }
 
-  void _syncDocument(Highlighter highlighter) {
+  void _syncDocument(Highlighter highlighter, {required bool windowed}) {
+    _windowed = windowed;
+    if (_windowed) {
+      _document = null;
+      _documentKey = null;
+      final key = (
+        highlighter,
+        highlighter.revision,
+        widget.language,
+        widget.theme,
+        widget.executor,
+      );
+      if (key != _windowKey) {
+        _windowKey = key;
+        _windowOutput.clear();
+        _windowSpans.clear();
+      }
+      _windows ??= HighlightWindowScheduler(
+        highlighter: highlighter,
+        theme: widget.theme,
+        executor: widget.executor ?? highlightWindowInFrames,
+        onChanged: _highlightChanged,
+        onResult: _windowOutput.accept,
+      );
+      _windows!.configure(
+        highlighter: highlighter,
+        theme: widget.theme,
+        executor: widget.executor ?? highlightWindowInFrames,
+      );
+      return;
+    }
+    _windows?.clear();
     // The grammar, not the highlighter, decides the tokens: registering a
     // language can replace it.
     final known = highlighter.language(widget.language) != null;
     final grammar = known ? highlighter.grammar(widget.language) : null;
     final key = (widget.code, grammar);
     if (key == _documentKey) return;
-    _documentKey = key;
     if (grammar == null) {
       _document = null;
-      return;
-    }
-    // [_list] finishes the rest, now or between frames.
-    (_document ??= TokenizedDocument(grammar))
-      ..grammar = grammar
-      ..update(widget.code, budget: _sliceBudget);
-  }
-
-  /// Tokenizes the rest a slice at a time, right after each frame,
-  /// rebuilding the blocks on screen as their lines get colors.
-  ///
-  /// Post-frame callbacks rather than timers, so nothing is left pending
-  /// when the code goes away, including in widget tests.
-  void _finishLater() {
-    if (_slicing) return;
-    _slicing = true;
-    SchedulerBinding.instance
-      ..addPostFrameCallback(_slice)
-      ..ensureVisualUpdate();
-  }
-
-  void _slice(Duration _) {
-    if (!mounted) return;
-    final done = _document?.tokenize(budget: _sliceBudget) ?? true;
-    setState(() {});
-    if (done) {
-      _slicing = false;
     } else {
-      SchedulerBinding.instance.addPostFrameCallback(_slice);
+      // Non-windowed content renders all rows in this frame.
+      (_document ??= TokenizedDocument(grammar))
+        ..grammar = grammar
+        ..update(widget.code);
     }
+    _documentKey = key;
   }
 
   void _syncStyles(BuildContext context) {
@@ -233,16 +382,18 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     if (styles != _stylesKey) {
       _stylesKey = styles;
       _styles = TokenTextStyles(widget.theme, base: widget.textStyle);
+      _plainStyle = TokenStyle(foreground: widget.theme.foreground);
       _strut = StrutStyle.fromTextStyle(_styles.base, forceStrutHeight: true);
       _numberStyle = _styles.base.copyWith(color: widget.theme.lineNumberColor);
       _spans = Expando();
+      _windowSpans.clear();
     }
     final scaler =
         MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
-    final metrics = (styles, scaler, _lines, _fonts);
+    final metrics = (styles, scaler, _lines, _fonts, _blockSize);
     if (metrics == _metricsKey) return;
     _metricsKey = metrics;
-    _plainSpans = List.filled(_lines.length, null);
+    _plainSpans.clear();
 
     TextPainter measure(String text) => TextPainter(
       text: TextSpan(text: text, style: _styles.base),
@@ -269,23 +420,67 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     label.dispose();
     // The longest line by characters sets the first guess at the content
     // width, until its block is laid out.
-    var longest = 0;
-    for (var i = 1; i < _lines.length; i++) {
-      if (_lines[i].length > _lines[longest].length) longest = i;
-    }
-    final line = _lines[longest];
+    final longest = _lines.longest;
+    final start = _lines.offsets[longest.line];
     // A very long line is measured by its start, scaled to its length.
-    final sample = line.length <= 1000 ? line : line.substring(0, 1000);
+    final sample = _lines.code.substring(
+      start,
+      start + math.min(1000, longest.length),
+    );
     final painter = measure(_shown(sample));
     _widths = LineWidths(
-      sample.isEmpty ? 0 : painter.width * line.length / sample.length,
-      guessBlock: longest ~/ linesPerBlock,
+      sample.isEmpty ? 0 : painter.width * longest.length / sample.length,
+      guessBlock: longest.line ~/ _blockSize,
     );
     painter.dispose();
     digit.dispose();
   }
 
+  TextSpan _windowSpan(int index, List<StyledRange> ranges) {
+    final children = <TextSpan>[];
+    visitWindowStyles(
+      _lines.offsets[index],
+      _lines.displayEnd(index),
+      ranges,
+      _plainStyle,
+      (start, end, style) {
+        children.add(
+          TextSpan(
+            text: _shown(_lines.code.substring(start, end)),
+            style: _styles[style],
+          ),
+        );
+      },
+    );
+    return TextSpan(style: _styles.base, children: children);
+  }
+
   TextSpan _span(int index, List<DocumentLine> tokenized) {
+    if (_windowed) {
+      final ranges = _windowOutput.rangesFor(
+        _lines,
+        index,
+        'code',
+        _revision,
+        widget.language,
+        windowSize: _windowSize,
+      );
+      if (ranges != null) {
+        final cached = _windowSpans.remove(index);
+        final span = cached != null && identical(cached.$1, ranges)
+            ? cached.$2
+            : _windowSpan(index, ranges);
+        _windowSpans[index] = (ranges, span);
+        final spanLimit = math.max(
+          512,
+          _windowOutput.mountedWindows * _windowSize,
+        );
+        while (_windowSpans.length > spanLimit) {
+          _windowSpans.remove(_windowSpans.keys.first);
+        }
+        return span;
+      }
+    }
     if (index < tokenized.length) {
       final line = tokenized[index];
       return _spans[line] ??= TextSpan(
@@ -297,7 +492,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
       );
     }
     return _plainSpans[index] ??= TextSpan(
-      text: _shown(_lines[index]),
+      text: _shown(_lines.text(index)),
       style: _styles.base,
     );
   }
@@ -313,9 +508,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
 
   @override
   Widget build(BuildContext context) {
-    final highlighter = widget.highlighter ?? HighlighterScope.of(context);
     _syncCode();
-    _syncDocument(highlighter);
     _syncStyles(context);
     final theme = widget.theme;
 
@@ -331,7 +524,9 @@ class _HighlightedCodeState extends State<HighlightedCode> {
           );
     // Above the scroll views, so a drag selection can scroll them.
     if (widget.selectable) {
-      code = SelectionArea(
+      code = SyntaxSelectableRegion(
+        theme: theme,
+        chrome: widget.selectionChrome,
         child: SelectionContainer(delegate: _selection, child: code),
       );
     }
@@ -361,32 +556,43 @@ class _HighlightedCodeState extends State<HighlightedCode> {
       viewportBuilder: (context, offset) => HorizontalExtent(
         offset: offset,
         widths: _widths,
-        gutterWidth: widget.lineNumbers ? _gutterWidth : 0,
+        gutterWidth:
+            (widget.lineNumbers ? _gutterWidth : 0) +
+            (widget.gutterBuilder == null ? 0 : 24),
         child: _list(virtualize: virtualize, offset: offset),
       ),
     );
   }
 
   Widget _list({required bool virtualize, required ViewportOffset? offset}) {
-    // Every block is laid out unless virtualized, and recoloring them a
-    // slice at a time would lay them all out again each frame, so they
-    // get their colors at once.
-    if (_document case final document? when !document.isComplete) {
-      virtualize ? _finishLater() : document.tokenize();
-    }
+    _windowSize = virtualize ? WindowSource.windowSize : _lines.length;
+    _syncDocument(
+      widget.highlighter ?? HighlighterScope.of(context),
+      windowed: widget.executor != null || virtualize,
+    );
     final tokenized = _document?.lines ?? const <DocumentLine>[];
-    final count = (_lines.length + linesPerBlock - 1) ~/ linesPerBlock;
+    final count = (_lines.length + _blockSize - 1) ~/ _blockSize;
     final key = (
       _metricsKey,
       offset,
       widget.lineNumbers && !widget.softWrap,
       widget.softWrap,
       widget.selectable,
+      _blockSize,
     );
     if (key != _blocksKey) {
       _blocksKey = key;
-      _blocks = List.filled(count, null);
+      _blocks.clear();
       _held.clear();
+      _recentBlocks.clear();
+    }
+    if (_perLine) {
+      return _CodeLines(
+        owner: this,
+        tokenized: tokenized,
+        offset: offset,
+        virtualize: virtualize,
+      );
     }
     if (virtualize) {
       return ListView.builder(
@@ -397,7 +603,8 @@ class _HighlightedCodeState extends State<HighlightedCode> {
             : (index, dimensions) =>
                   index < count ? _linesIn(index) * _lineHeight : null,
         itemCount: count,
-        itemBuilder: (context, index) => _block(index, tokenized, offset),
+        itemBuilder: (context, index) =>
+            _windowOutput.retain(() => _block(index, tokenized, offset)),
       );
     }
     return SingleChildScrollView(
@@ -407,7 +614,8 @@ class _HighlightedCodeState extends State<HighlightedCode> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (var i = 0; i < count; i++) _block(i, tokenized, offset),
+            for (var i = 0; i < count; i++)
+              _windowOutput.retain(() => _block(i, tokenized, offset)),
           ],
         ),
       ),
@@ -415,7 +623,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
   }
 
   int _linesIn(int block) =>
-      math.min(linesPerBlock, _lines.length - block * linesPerBlock);
+      math.min(_blockSize, _lines.length - block * _blockSize);
 
   static const _lineBreak = TextSpan(text: '\n');
 
@@ -424,7 +632,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     List<DocumentLine> tokenized,
     ViewportOffset? offset,
   ) {
-    final first = index * linesPerBlock;
+    final first = index * _blockSize;
     final lines = [
       for (var i = 0; i < _linesIn(index); i++) _span(first + i, tokenized),
     ];
@@ -434,12 +642,12 @@ class _HighlightedCodeState extends State<HighlightedCode> {
         same = identical(cached[i], lines[i]);
       }
       if (same) return block;
-      if (_selection.isSelected(index)) {
+      if (_selection.hasSelection) {
         _held.add(index);
         return block;
       }
     }
-    final numbered = widget.lineNumbers && !widget.softWrap;
+    final numbered = !_perLine && widget.lineNumbers && !widget.softWrap;
     final block = CodeBlock(
       index: index,
       span: TextSpan(
@@ -467,6 +675,27 @@ class _HighlightedCodeState extends State<HighlightedCode> {
       selection: widget.selectable ? _selection : null,
     );
     _blocks[index] = (lines, block);
+    if (_windowed) {
+      _recentBlocks.remove(index);
+      _recentBlocks.add(index);
+      // Controlled views have one paragraph per line rather than per 32 lines.
+      final blockLimit = math.max(
+        16,
+        (_windowOutput.mountedWindows * _windowSize + _blockSize - 1) ~/
+            _blockSize,
+      );
+      while (_recentBlocks.length > blockLimit) {
+        final oldest = _recentBlocks.first;
+        _recentBlocks.remove(oldest);
+        // Every cached paragraph participates in the global selection freeze,
+        // including unselected neighbors that may be revisited before clearing.
+        if (_selection.hasSelection) {
+          _held.add(oldest);
+        } else {
+          _forgetBlock(oldest);
+        }
+      }
+    }
     return block;
   }
 }
