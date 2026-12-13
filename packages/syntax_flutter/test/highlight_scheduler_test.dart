@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/langs/dart.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_core/themes/github_light.dart';
+import 'package:syntax_flutter/src/mounted_window_highlights.dart';
+import 'package:syntax_flutter/src/window_source.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
 final class _DelayedExecutor {
@@ -219,6 +222,92 @@ void main() {
       expect(replacement.requests, hasLength(1));
       replacement.complete(0);
       await _tick();
+    },
+  );
+
+  test(
+    'retained output uses the exact clipped request and source revision',
+    () async {
+      final scheduler = cache();
+      final output = MountedWindowHighlights(() => scheduler);
+      final source = WindowSource('row\n' * 65);
+      List<StyledRange>? read(int line, int revision) =>
+          output.rangesFor(source, line, 'file', revision, 'dart');
+      expect(read(64, 0), isNull);
+      await _tick();
+      final input = executor.requests.single;
+      expect(
+        (input.fileId, input.revision, input.language),
+        ('file', 0, 'dart'),
+      );
+      expect((input.startLine, input.endLine), (64, 66));
+      executor.complete(0);
+      final result = await executor.jobs.single.future;
+      await _tick();
+      output.accept(result);
+      scheduler.clear();
+      expect(read(65, 0), same(result.ranges));
+      expect(scheduler.pendingCount, 0);
+      expect(read(64, 1), isNull);
+      expect(read(63, 0), isNull);
+      await _tick();
+      final first = executor.requests.last;
+      expect((first.startLine, first.endLine), (0, 64));
+      executor.complete(1);
+      await _tick();
+    },
+  );
+
+  testWidgets(
+    'only pending windows with no rows left after recycling are cancelled',
+    (tester) async {
+      final scheduler = cache();
+      final output = MountedWindowHighlights(() => scheduler);
+      final source = WindowSource('true');
+      final active = request('active');
+      final obsolete = request('obsolete');
+      final visible = request('visible');
+      Widget rows(HighlightWindowRequest first, HighlightWindowRequest last) =>
+          Column(
+            children: [
+              for (final input in [first, last])
+                output.retain(() {
+                  output.rangesFor(
+                    source,
+                    0,
+                    input.fileId,
+                    input.revision,
+                    input.language,
+                  );
+                  return const SizedBox.shrink();
+                }),
+            ],
+          );
+
+      await tester.pumpWidget(rows(active, active));
+      await tester.pumpWidget(rows(active, obsolete));
+      expect(executor.cancellations.single.isCancelled, isFalse);
+      // The first row drops the last pin on active before the second row
+      // picks it up in this same frame. Only obsolete should be discarded.
+      await tester.pumpWidget(rows(visible, active));
+      expect(executor.cancellations.single.isCancelled, isFalse);
+      expect(scheduler.pendingCount, 2);
+      await tester.pumpWidget(rows(visible, visible));
+      expect(executor.cancellations.single.isCancelled, isTrue);
+      expect(scheduler.pendingCount, 2);
+      expect(executor.requests.map((r) => r.fileId), ['active']);
+
+      // Even a worker that ignores cancellation has to settle before another
+      // starts. Its result must never become available on a later revisit.
+      executor.complete(0);
+      await tester.pump();
+      expect(executor.requests.map((r) => r.fileId), ['active', 'visible']);
+      executor.complete(1);
+      await tester.pump();
+      expect(scheduler.pendingCount, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(scheduler.rangesFor(visible), isNotNull);
+      expect(scheduler.rangesFor(active), isNull);
     },
   );
 

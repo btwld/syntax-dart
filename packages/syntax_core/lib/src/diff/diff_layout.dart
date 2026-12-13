@@ -393,35 +393,32 @@ final class DiffLayout extends ListBase<DiffRow> {
 
   void _hunk(int file, DiffHunk hunk) {
     final lines = hunk.lines;
-    var i = 0;
-    while (i < lines.length) {
-      final start = i;
-      final kind = lines[i].kind;
-      if (mode == DiffMode.unified || kind == DiffLineKind.context) {
-        while (i < lines.length && lines[i].kind == kind) {
-          i++;
-        }
-        final count = i - start;
-        _add(
-          count,
-          (j) => mode == DiffMode.unified
-              ? DiffLineRow(file, lines[start + j])
-              : DiffPairRow(file, lines[start + j], lines[start + j]),
-          file: file,
-          oldStart: lines[start].oldNumber,
-          newStart: lines[start].newNumber,
-          oldCount: kind != DiffLineKind.added ? count : 0,
-          newCount: kind != DiffLineKind.removed ? count : 0,
-        );
+    // Unified rows and split context each have one source line per row.
+    void rows(int start, int end) {
+      if (start == end) return;
+      final first = lines[start];
+      final count = end - start;
+      _add(
+        count,
+        (j) => mode == DiffMode.unified
+            ? DiffLineRow(file, lines[start + j])
+            : DiffPairRow(file, lines[start + j], lines[start + j]),
+        file: file,
+        oldStart: first.oldNumber,
+        newStart: first.newNumber,
+        oldCount: first.kind != DiffLineKind.added ? count : 0,
+        newCount: first.kind != DiffLineKind.removed ? count : 0,
+      );
+    }
+
+    var next = 0;
+    for (final (:start, :addedStart, :end, pairs: _) in hunk.changes) {
+      rows(next, start);
+      if (mode == DiffMode.unified) {
+        rows(start, addedStart);
+        rows(addedStart, end);
       } else {
-        while (i < lines.length && lines[i].kind == DiffLineKind.removed) {
-          i++;
-        }
-        final addedStart = i;
-        while (i < lines.length && lines[i].kind == DiffLineKind.added) {
-          i++;
-        }
-        final removed = addedStart - start, added = i - addedStart;
+        final removed = addedStart - start, added = end - addedStart;
         _add(
           math.max(removed, added),
           (j) => DiffPairRow(
@@ -436,7 +433,9 @@ final class DiffLayout extends ListBase<DiffRow> {
           newCount: added,
         );
       }
+      next = end;
     }
+    rows(next, lines.length);
   }
 }
 

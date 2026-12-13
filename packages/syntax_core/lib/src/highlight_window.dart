@@ -180,7 +180,7 @@ final class HighlightWindowCache {
     this.maxCodeUnits = 1024 * 1024,
     this.maxCachedLines = 512,
     this.maxCheckpoints = 2048,
-    this.sliceLines = 64,
+    this.sliceLines = 2048,
     this.yieldControl,
   }) {
     for (final value in [
@@ -207,6 +207,8 @@ final class HighlightWindowCache {
   final int maxCheckpoints;
 
   /// Maximum lines between event-loop yields (also limited to six milliseconds).
+  /// The cap is independent of the 64-line grammar checkpoints so cheap
+  /// prefix lines can advance through many checkpoints in a single frame.
   final int sliceLines;
 
   /// Optional scheduling yield, for example a renderer's next frame.
@@ -287,50 +289,50 @@ final class HighlightWindowCache {
       }
       final lf = request.code.indexOf('\n', offset);
       final end = lf < 0 ? request.code.length : lf;
-      final raw = request.code.substring(offset, end);
-      final text = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
-      final cached = source.lines.remove(line);
-      DocumentLine? tokens;
+      final visible = line >= request.startLine;
       if (grammar != null) {
-        tokens = cached?.$2;
+        final cached = source.lines[line];
+        var tokens = cached;
         if (tokens == null || tokens.startState != state) {
-          tokens = DocumentLine.tokenize(grammar, raw, state);
+          tokens = DocumentLine.tokenize(
+            grammar,
+            request.code.substring(offset, end),
+            state,
+          );
           _tokenizedLines++;
         }
         state = tokens.endState;
-      }
-      if (line >= request.startLine) {
-        if (tokens != null) {
-          source.lines[line] = (offset, tokens);
-          while (source.lines.length > maxCachedLines) {
-            source.lines.remove(source.lines.keys.first);
+        if (visible || cached != null) {
+          source.lines.remember(line, tokens, maxCachedLines);
+        }
+        if (visible) {
+          // Keep only raw tokens in the cache, so palette changes stay cheap.
+          for (final token in themeTokens(tokens.text, tokens.tokens, theme)) {
+            if (token.text.isEmpty) continue;
+            final start = offset + token.offset;
+            ranges.add(
+              StyledRange(start, start + token.text.length, token.style),
+            );
           }
-          for (final token in themeTokens(text, tokens.tokens, theme)) {
-            if (token.text.isNotEmpty) {
-              ranges.add(
-                StyledRange(
-                  offset + token.offset,
-                  offset + token.offset + token.text.length,
-                  token.style,
-                ),
-              );
-            }
-          }
-        } else if (text.isNotEmpty) {
+        }
+      } else if (visible) {
+        final limit = end > offset && request.code.codeUnitAt(end - 1) == 13
+            ? end - 1
+            : end;
+        if (offset < limit) {
           ranges.add(
             StyledRange(
               offset,
-              offset + text.length,
+              limit,
               TokenStyle(foreground: theme.foreground),
             ),
           );
         }
-      } else if (cached != null) {
-        source.lines[line] = cached;
       }
       line++;
       offset = end + 1;
-      if (++sliced >= sliceLines || clock.elapsedMilliseconds >= 6) {
+      if (line < request.endLine &&
+          (++sliced >= sliceLines || clock.elapsedMilliseconds >= 6)) {
         await cancellation._yield(yieldControl);
         cancellation.throwIfCancelled();
         sliced = 0;
@@ -351,14 +353,19 @@ final class HighlightWindowCache {
 final class _WindowSource {
   _WindowSource(this.code);
   final String code;
-  final lines = <int, (int, DocumentLine)>{};
+  final lines = <int, DocumentLine>{};
   final points = <int, _Checkpoint>{};
-  void checkpoint(_Checkpoint point, int limit) {
-    points.remove(point.line);
-    points[point.line] = point;
-    while (points.length > limit) {
-      points.remove(points.keys.first);
-    }
+
+  void checkpoint(_Checkpoint point, int limit) =>
+      points.remember(point.line, point, limit);
+}
+
+// Refresh insertion order on reuse. Each map grows by at most one entry.
+extension _WindowEntries<T> on Map<int, T> {
+  void remember(int line, T value, int limit) {
+    remove(line);
+    this[line] = value;
+    if (length > limit) remove(keys.first);
   }
 }
 

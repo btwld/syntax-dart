@@ -303,6 +303,26 @@ void main() {
     }
   });
 
+  test('overlapping hunk coordinates cannot borrow another pair’s ranges', () {
+    final highlights = cache();
+    final file = parsePatch(
+      '--- a/file.txt\n+++ b/file.txt\n'
+      '@@ -1 +1 @@\n-value = 1\n+value = 2\n'
+      '@@ -1 +1 @@\n-zzzzzzzzz\n+aaaaaaaaa\n',
+    ).single;
+    for (final line in file.hunks.last.lines) {
+      final segments = highlights.segments(
+        file,
+        line,
+        highlighter,
+        githubDarkTheme,
+        null,
+        InlineDiffMode.word,
+      );
+      expect(segments.where((s) => s.changed), isEmpty);
+    }
+  });
+
   test(
     'cached parsed-side lookup does no work proportional to hunk lines per row',
     () {

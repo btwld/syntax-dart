@@ -3,35 +3,13 @@ import 'package:syntax_core/syntax.dart';
 /// Change-block boundaries indexed once per immutable hunk.
 /// Pair lookup uses source numbers and binary search, never a hunk-line scan.
 class PatchChangeIndex {
-  /// Scans [lines] once, retaining only boundaries of paired change blocks.
-  PatchChangeIndex(List<DiffLine> lines) : _lines = lines {
-    var i = 0;
-    while (i < lines.length) {
-      if (lines[i].kind == DiffLineKind.context) {
-        i++;
-        continue;
-      }
-      final removed = i;
-      while (i < lines.length && lines[i].kind == DiffLineKind.removed) {
-        i++;
-      }
-      final added = i;
-      while (i < lines.length && lines[i].kind == DiffLineKind.added) {
-        i++;
-      }
-      final removedCount = added - removed;
-      final addedCount = i - added;
-      final pairs = removedCount < addedCount ? removedCount : addedCount;
-      if (pairs > 0) {
-        _blocks.add(
-          _ChangeBlock(
-            removed,
-            added,
-            pairs,
-            lines[removed].oldNumber!,
-            lines[added].newNumber!,
-          ),
-        );
+  /// Retains only boundaries of paired change blocks in [hunk].
+  PatchChangeIndex(DiffHunk hunk) : _lines = hunk.lines {
+    for (final (:start, :addedStart, :pairs, end: _) in hunk.changes) {
+      if (pairs == 0) continue;
+      final old = _lines[start].oldNumber, newer = _lines[addedStart].newNumber;
+      if (old != null && newer != null) {
+        _blocks.add(_ChangeBlock(start, addedStart, pairs, old, newer));
       }
     }
   }
@@ -61,7 +39,10 @@ class PatchChangeIndex {
     final block = _blocks[low - 1];
     final offset = number - (old ? block.oldNumber : block.newNumber);
     if (offset >= block.pairs) return null;
-    return (_lines[block.removed + offset], _lines[block.added + offset]);
+    final before = _lines[block.removed + offset];
+    final after = _lines[block.added + offset];
+    // Caller-supplied hunks can overlap. Numbers alone do not identify a row.
+    return identical(line, old ? before : after) ? (before, after) : null;
   }
 }
 

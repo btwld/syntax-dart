@@ -76,6 +76,7 @@ void main() {
           );
       vertical.position.jumpTo(vertical.position.maxScrollExtent * 0.9);
       await tester.pump();
+      expect(worker.cancellations.single.isCancelled, isTrue);
       expect(worker.inputs, hasLength(1));
       await tester.runAsync(() => worker.complete(0));
       await tester.pump();
@@ -158,6 +159,42 @@ void main() {
       expect(worker.inputs, hasLength(1));
     },
   );
+
+  testWidgets('a patch jump cancels an unmounted window and runs the new one', (
+    tester,
+  ) async {
+    final worker = _Worker();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final patch =
+        '--- a/a.dart\n+++ b/a.dart\n@@ -0,0 +1,2000 @@\n'
+        '${'+final a = 1;\n' * 2000}';
+    await tester.pumpWidget(
+      app(
+        PatchView<void>.fromPatch(
+          patch,
+          scrollController: scroll,
+          highlighter: highlighter,
+          theme: githubDarkTheme,
+          executor: worker.call,
+        ),
+      ),
+    );
+    expect(worker.inputs.single.startLine, lessThan(100));
+    scroll.jumpTo(scroll.position.maxScrollExtent * .8);
+    await tester.pump();
+    expect(worker.cancellations.single.isCancelled, isTrue);
+    await tester.runAsync(() => worker.complete(0));
+    await tester.pump();
+    expect(worker.inputs, hasLength(2));
+    expect(worker.inputs.last.startLine, greaterThan(1400));
+    expect(worker.cancellations.last.isCancelled, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(worker.cancellations.last.isCancelled, isTrue);
+    await tester.runAsync(() => worker.complete(1));
+    await tester.pump();
+    expect(worker.inputs, hasLength(2));
+  });
 
   testWidgets(
     'parsed hunk sides reset state and match core syntax and word changes',
