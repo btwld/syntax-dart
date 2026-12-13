@@ -1,3 +1,8 @@
+## 0.0.4
+
+- Require `syntax_core` 0.0.4 and reuse the file snapshot's addition and
+  deletion counts when drawing the change bar and file header.
+
 ## 0.0.3
 
 Depends on `syntax_core` 0.0.3.

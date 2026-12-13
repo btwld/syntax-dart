@@ -14,9 +14,9 @@ flutter pub get
 flutter run -d chrome
 ```
 
-`pubspec_overrides.yaml` points `syntax` at the sibling package in this
-repo. That file is not part of the published package. After `syntax` is on
-pub.dev, the example resolves it from there.
+The example uses the local `syntax_flutter` package. In this checkout,
+`pubspec_overrides.yaml` also points `syntax_core` at its sibling package.
+The published example resolves `syntax_core` from pub.dev.
 
 It also runs on macOS with `flutter run -d macos`. Fonts load from Google
 Fonts, so the first run needs network access.

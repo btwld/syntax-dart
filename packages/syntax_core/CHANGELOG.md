@@ -1,4 +1,10 @@
-## Unreleased
+## 0.0.4
+
+- Count additions and deletions once per file snapshot. Replace a changed
+  snapshot with `copyWith` so counters and labels see the new lines.
+- Share change pairing and word boundaries across diff layout and rendering.
+- Reuse line offsets and checkpoints across highlighting windows and yield
+  during long scans.
 
 - Add `DiffSide`, directed, revision-bearing `DiffSelection` ranges and
   `DiffAnnotation<T>` payloads with value equality. Selections retain cross-side
