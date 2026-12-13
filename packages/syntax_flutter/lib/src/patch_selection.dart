@@ -213,9 +213,7 @@ extension _PatchSelection<T> on _PatchViewState<T> {
       return [
         for (final hunk in file.hunks)
           for (final line in hunk.lines)
-            if ((selection.side == DiffSide.old
-                    ? line.oldNumber
-                    : line.newNumber)
+            if (selection.side == DiffSide.old ? line.oldNumber : line.newNumber
                 case final n? when n >= selection.start && n <= selection.end)
               line,
       ];

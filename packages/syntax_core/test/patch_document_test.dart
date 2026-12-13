@@ -108,13 +108,12 @@ void main() {
     test('mailbox body commit mentions are not document boundaries', () {
       final hashes = ['a' * 40, 'b' * 40];
       final mentioned = 'c' * 40;
-      final sources = [
-        for (final hash in hashes)
+      String message(String hash) =>
           'From $hash Mon Sep 17 00:00:00 2001\n'
-              'Subject: [PATCH] Change a\n\n'
-              'Related change:\ncommit $mentioned\n'
-              'commit $mentioned (tag: example)\n\n---\n$_patch',
-      ];
+          'Subject: [PATCH] Change a\n\n'
+          'Related change:\ncommit $mentioned\n'
+          'commit $mentioned (tag: example)\n\n---\n$_patch';
+      final sources = hashes.map(message).toList();
       for (final ending in ['\n', '\r\n']) {
         final encoded = sources
             .map((source) => source.replaceAll('\n', ending))
@@ -238,7 +237,7 @@ void main() {
     );
 
     test('preserves preambles, whitespace and introduction-only documents', () {
-      final source = 'Cover letter\n\ncommit abcdef1\nSubject\n$_patch';
+      const source = 'Cover letter\n\ncommit abcdef1\nSubject\n$_patch';
       final documents = parsePatchDocuments(source, strict: true);
       expect(documents, hasLength(2));
       expect(documents.first.introduction, 'Cover letter\n\n');
@@ -246,7 +245,7 @@ void main() {
       expect(documents.map((document) => document.source).join(), source);
       final prefixed = parsePatchDocuments('\r\n commit note\n');
       expect(prefixed.single.introduction, '\r\n commit note\n');
-      final whitespace = '\n\r\ncommit abcdef1\n$_patch';
+      const whitespace = '\n\r\ncommit abcdef1\n$_patch';
       expect(parsePatchDocuments(whitespace).single.source, whitespace);
       for (final empty in ['', ' \r\n\t']) {
         expect(parsePatchDocuments(empty, strict: true), isEmpty);
@@ -286,8 +285,8 @@ void main() {
     test(
       'strict errors carry document-relative source and transport offset',
       () {
-        final first = 'commit abcdef1\n$_patch';
-        final broken =
+        const first = 'commit abcdef1\n$_patch';
+        const broken =
             'commit abcdef2\r\n--- a/b\r\n+++ b/b\r\n'
             '@@ -1,2 +1,2 @@\r\n-old\r\n+new\r\n';
         final documents = parsePatchDocuments('$first$broken');

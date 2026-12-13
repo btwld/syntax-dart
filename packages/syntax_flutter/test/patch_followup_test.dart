@@ -20,7 +20,7 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           app(
-            PatchView.fromTexts(
+            PatchView<void>.fromTexts(
               oldText: '',
               newText: 'alpha\nbeta\ngamma',
               theme: githubDarkTheme,
@@ -63,7 +63,7 @@ void main() {
     );
     await tester.pumpWidget(
       app(
-        PatchView(
+        PatchView<void>(
           files: [file],
           theme: githubDarkTheme,
           highlighter: Highlighter(),
@@ -92,7 +92,7 @@ void main() {
         app(
           RepaintBoundary(
             key: boundary,
-            child: PatchView.fromTexts(
+            child: PatchView<void>.fromTexts(
               oldText: '',
               newText: 'alpha',
               path: 'a.txt',
@@ -175,7 +175,7 @@ void main() {
       DiffSelection? selected;
       await tester.pumpWidget(
         app(
-          PatchView(
+          PatchView<void>(
             files: [file],
             theme: githubDarkTheme,
             highlighter: Highlighter(),

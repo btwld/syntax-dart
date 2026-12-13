@@ -228,15 +228,13 @@ extension _PatchComposition<T> on _PatchViewState<T> {
                     SizedBox(
                       width: 20,
                       child: Text(
-                        palette.indicators == DiffIndicators.none
-                            ? ' '
-                            : line.kind == DiffLineKind.context
-                            ? ' '
-                            : palette.indicators == DiffIndicators.bars
-                            ? '┃'
-                            : line.kind == DiffLineKind.added
-                            ? '+'
-                            : '−',
+                        switch ((palette.indicators, line.kind)) {
+                          (DiffIndicators.none, _) ||
+                          (_, DiffLineKind.context) => ' ',
+                          (DiffIndicators.bars, _) => '┃',
+                          (_, DiffLineKind.added) => '+',
+                          _ => '−',
+                        },
                         textAlign: TextAlign.center,
                         style: palette.numberText.copyWith(
                           color: line.kind == DiffLineKind.added

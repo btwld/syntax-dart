@@ -72,7 +72,7 @@ void main() {
       final pending = Completer<HighlightWindowResult>();
       await tester.pumpWidget(
         app(
-          PatchView(
+          PatchView<void>(
             files: [file],
             theme: githubDarkTheme,
             highlighter: Highlighter(),
@@ -162,7 +162,7 @@ void main() {
       final pending = Completer<HighlightWindowResult>();
       await tester.pumpWidget(
         app(
-          PatchView(
+          PatchView<void>(
             files: [file],
             theme: githubDarkTheme,
             highlighter: Highlighter(),

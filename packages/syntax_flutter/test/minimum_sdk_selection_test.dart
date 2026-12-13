@@ -15,7 +15,7 @@ void main() {
     final scroll = ScrollController();
     await tester.pumpWidget(
       app(
-        PatchView.fromTexts(
+        PatchView<void>.fromTexts(
           oldText: '',
           newText: lines.join('\r\n'),
           path: 'a.txt',
