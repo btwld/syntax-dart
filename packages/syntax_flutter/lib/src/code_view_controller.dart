@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+
+import 'window_source.dart';
 
 /// Source and directed line selection for a read-only code view.
 ///
@@ -11,29 +15,31 @@ class CodeViewController extends ChangeNotifier {
     required this.sourceId,
     required String code,
     int revision = 0,
-  }) : _code = code,
-       _revision = revision,
-       _lines = code.split('\n');
+  }) : _source = WindowSource(code),
+       _revision = revision;
 
   /// Stable identity of the source displayed by this controller.
   final String sourceId;
 
-  String _code;
+  WindowSource _source;
   int _revision;
-  List<String> _lines;
   ({int anchor, int active})? _selection;
   int? _revealTarget;
   int _revealRequest = 0;
   int _selectionRequest = 0;
 
   /// Exact source bytes represented as a Dart string, including line breaks.
-  String get code => _code;
+  String get code => _source.code;
+
+  /// Shared immutable line index for views displaying this source.
+  @internal
+  WindowSource get source => _source;
 
   /// Caller-supplied revision of [code].
   int get revision => _revision;
 
   /// Number of source lines, including an empty final line after a newline.
-  int get lineCount => _lines.length;
+  int get lineCount => _source.length;
 
   /// Directed, inclusive line selection, or `null` before a selection.
   ({int anchor, int active})? get selection => _selection;
@@ -45,19 +51,11 @@ class CodeViewController extends ChangeNotifier {
   String? get selectedText {
     final selection = _selection;
     if (selection == null) return null;
-    final start = selection.anchor < selection.active
-        ? selection.anchor
-        : selection.active;
-    final end = selection.anchor > selection.active
-        ? selection.anchor
-        : selection.active;
-    final last = _lines[end];
-    return [
-      ..._lines.getRange(start, end),
-      last.endsWith('\r') && end < lineCount - 1
-          ? last.substring(0, last.length - 1)
-          : last,
-    ].join('\n');
+    final first = math.min(selection.anchor, selection.active);
+    final last = math.max(selection.anchor, selection.active);
+    // A lone CR at the end of the source is content, not part of a CRLF.
+    final end = last == lineCount - 1 ? code.length : _source.displayEnd(last);
+    return code.substring(_source.offsets[first], end);
   }
 
   /// Replaces the source and clears line selection and pending reveal.
@@ -65,10 +63,12 @@ class CodeViewController extends ChangeNotifier {
   /// Updating only the revision also clears selection. An identical source
   /// and revision is a no-op. Revisions are caller-owned and need not increase.
   void setCode(String code, {required int revision}) {
-    if (code == _code && revision == _revision) return;
-    _code = code;
+    if (code != this.code) {
+      _source = WindowSource(code);
+    } else if (revision == _revision) {
+      return;
+    }
     _revision = revision;
-    _lines = code.split('\n');
     _selection = null;
     _revealTarget = null;
     notifyListeners();
@@ -108,5 +108,6 @@ class CodeViewController extends ChangeNotifier {
   @internal
   int get selectionRequest => _selectionRequest;
 
-  void _checkLine(int line) => RangeError.checkValidIndex(line, _lines, 'line');
+  void _checkLine(int line) =>
+      RangeError.checkValidIndex(line, _source.offsets, 'line');
 }

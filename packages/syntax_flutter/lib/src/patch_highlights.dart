@@ -19,7 +19,7 @@ class PatchWindowHighlights {
   );
   final _words = <_WordPair, WordChangeRanges>{};
   int _wordUnits = 0;
-  final _output = MountedWindowHighlights();
+  late final _output = MountedWindowHighlights(() => scheduler);
   var _changeIndexes = Expando<PatchChangeIndex>();
   final _hunkIndexes = Expando<_HunkIndex>();
 
@@ -32,27 +32,8 @@ class PatchWindowHighlights {
   final _identities = Expando<int>();
   int _nextIdentity = 0;
 
-  Object _windowKey(
-    String id,
-    int revision,
-    String language,
-    int start,
-    int end,
-  ) => (id, revision, language, start, end);
-
-  /// Keeps output ranges independently of complete input requests. Oversized
-  /// old/new sources can take turns without evicting visible colors.
-  void accept(HighlightWindowResult result) {
-    final request = result.request;
-    final key = _windowKey(
-      request.fileId,
-      request.revision,
-      request.language,
-      request.startLine,
-      request.endLine,
-    );
-    _output.remember(key, result.ranges);
-  }
+  /// Keeps accepted colors independent of the scheduler's source cache.
+  void accept(HighlightWindowResult result) => _output.accept(result);
 
   /// Drops derived indexes and word changes when the source changes.
   void clear() {
@@ -98,56 +79,35 @@ class PatchWindowHighlights {
             ],
       ),
     )!;
-    final index = number == null
-        ? -1
-        : full != null
-        ? number - 1
-        : hunk == null
-        ? -1
-        : number - (old ? hunk.oldStart : hunk.newStart);
+    final first = full != null ? 1 : (old ? hunk?.oldStart : hunk?.newStart);
+    final index = number == null || first == null ? -1 : number - first;
     final effectiveLanguage =
         language ??
         file.language ??
         highlighter.languageForPath(file.path)?.name ??
         '';
     final id = '${file.id}:$snapshot:$sourceHunk:$old';
-    List<StyledRange>? ranges;
-    if (index >= 0 && index < source.offsets.length) {
-      final start = index ~/ 64 * 64;
-      final end = start + 64 < source.offsets.length
-          ? start + 64
-          : source.offsets.length;
-      final readyKey = _windowKey(
-        id,
-        file.revision,
-        effectiveLanguage,
-        start,
-        end,
-      );
-      ranges = _output.rangesFor(
-        readyKey,
-        () => source.ranges(
-          index,
-          id,
-          file.revision,
-          effectiveLanguage,
-          scheduler,
-        ),
-      );
-    }
+    final valid = index >= 0 && index < source.length;
     return windowSegments(
       line.text,
-      index < 0 || index >= source.offsets.length ? 0 : source.offsets[index],
-      ranges,
+      valid ? source.offsets[index] : 0,
+      valid
+          ? _output.rangesFor(
+              source,
+              index,
+              id,
+              file.revision,
+              effectiveLanguage,
+            )
+          : null,
       TokenStyle(foreground: theme.foreground),
       compareWords && hunk != null ? _changes(hunk, line, mode) : const [],
     );
   }
 
   List<CharRange> _changes(DiffHunk hunk, DiffLine line, InlineDiffMode mode) {
-    final pair = (_changeIndexes[hunk] ??= PatchChangeIndex(
-      hunk,
-    )).pairFor(line);
+    final index = _changeIndexes[hunk] ??= PatchChangeIndex(hunk);
+    final pair = index.pairFor(line);
     if (pair == null) return const [];
     final (before, after) = pair;
     // Keep oversized strings out of the cache, even its key hashing.

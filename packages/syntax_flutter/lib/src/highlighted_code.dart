@@ -1,22 +1,22 @@
 import 'dart:math' as math;
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart'
     show ClearSelectionEvent, RenderAbstractViewport, ViewportOffset;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
 import 'code_rows.dart';
 import 'code_view_controller.dart';
-import 'highlighter_scope.dart';
 import 'highlight_scheduler.dart';
+import 'highlighter_scope.dart';
 import 'indexed_viewport.dart';
+import 'mounted_window_highlights.dart';
 import 'selectable_region.dart';
 import 'selection_chrome.dart';
-import 'mounted_window_highlights.dart';
-import 'window_source.dart';
 import 'styles.dart';
+import 'window_source.dart';
 
 part 'code_lines.dart';
 
@@ -164,22 +164,16 @@ class HighlightedCode extends StatefulWidget {
 /// [LayoutBuilder], so it keeps intrinsic sizes.
 const _buildAllUpTo = 200;
 
-/// Budget for the initial document update. Nonvirtual content finishes
-/// synchronously before its rows build.
-const _sliceBudget = Duration(milliseconds: 6);
-
 class _HighlightedCodeState extends State<HighlightedCode> {
-  /// [HighlightedCode.code] split into lines, without `\r`.
-  String? _code;
-  List<String> _lines = const [];
+  WindowSource? _source;
+  WindowSource get _lines => _source!;
 
   Object? _documentKey;
   TokenizedDocument? _document;
   bool _windowed = false;
-  int _windowSize = 64;
-  WindowSource? _windowSource;
+  int _windowSize = WindowSource.windowSize;
   HighlightWindowScheduler? _windows;
-  final _windowOutput = MountedWindowHighlights();
+  late final _windowOutput = MountedWindowHighlights(() => _windows);
   Object? _windowKey;
   final _windowSpans = <int, (List<StyledRange>, TextSpan)>{};
   final _recentBlocks = <int>{};
@@ -200,6 +194,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
   /// Styles and spans for the current theme and text style.
   Object? _stylesKey;
   late TokenTextStyles _styles;
+  late TokenStyle _plainStyle;
   late StrutStyle _strut;
   late TextStyle _numberStyle;
   late double _lineHeight;
@@ -208,12 +203,12 @@ class _HighlightedCodeState extends State<HighlightedCode> {
 
   /// Measurements and plain spans for the current styles and lines.
   Object? _metricsKey;
-  List<TextSpan?> _plainSpans = const [];
+  final _plainSpans = <int, TextSpan>{};
   LineWidths _widths = LineWidths(0, guessBlock: 0);
 
   /// Built blocks, reused while their lines' spans are the same.
   Object? _blocksKey;
-  List<(List<TextSpan>, CodeBlock)?> _blocks = const [];
+  final _blocks = <int, (List<TextSpan>, CodeBlock)>{};
 
   final _horizontal = ScrollController();
   final _selection = CodeSelectionDelegate();
@@ -238,7 +233,9 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
   }
 
-  void _controllerChanged() => setState(() {});
+  void _controllerChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void didUpdateWidget(HighlightedCode oldWidget) {
@@ -256,6 +253,16 @@ class _HighlightedCodeState extends State<HighlightedCode> {
   /// Bumped when system fonts change, so everything measured is again.
   var _fonts = 0;
 
+  // Keep the plain previews only as long as their cached paragraph.
+  void _forgetBlock(int index) {
+    _blocks.remove(index);
+    if (_plainSpans.isEmpty) return;
+    final first = index * _blockSize;
+    for (var i = 0; i < _blockSize; i++) {
+      _plainSpans.remove(first + i);
+    }
+  }
+
   void _releaseHeld() {
     if (_perLine) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -270,7 +277,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     _held.removeAll(released);
     if (_windowed) {
       for (final block in released) {
-        if (!_recentBlocks.contains(block)) _blocks[block] = null;
+        if (!_recentBlocks.contains(block)) _forgetBlock(block);
       }
     }
     // Selection changes arrive during event handling and layout, so the
@@ -288,7 +295,9 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
     _windows?.dispose();
     _horizontal.dispose();
-    _selection.dispose();
+    _selection
+      ..onSelectedBlocksChanged = null
+      ..dispose();
     super.dispose();
   }
 
@@ -305,20 +314,18 @@ class _HighlightedCodeState extends State<HighlightedCode> {
       _selection.blockSize = _blockSize;
       _held.clear();
     }
-    if (widget.code == _code) return;
-    _code = widget.code;
+    final controlled = widget.controller?.source;
+    if (controlled != null
+        ? identical(controlled, _source)
+        : widget.code == _source?.code) {
+      return;
+    }
+    _source = controlled ?? WindowSource(widget.code);
     _revision++;
-    _windowSource = null;
     _windowSpans.clear();
     _windowOutput.clear();
     _windows?.clear();
-    final lines = widget.code.split('\n');
-    _lines = [
-      for (final line in lines)
-        line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
-    ];
-    // Copies take the code's own line breaks.
-    _selection.lines = lines;
+    _selection.lines = _lines.rawLines;
   }
 
   void _syncDocument(Highlighter highlighter, {required bool windowed}) {
@@ -326,7 +333,6 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     if (_windowed) {
       _document = null;
       _documentKey = null;
-      _windowSource ??= WindowSource(widget.code);
       final key = (
         highlighter,
         highlighter.revision,
@@ -344,10 +350,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
         theme: widget.theme,
         executor: widget.executor ?? highlightWindowInFrames,
         onChanged: _highlightChanged,
-        onResult: (result) => _windowOutput.remember((
-          result.startLine,
-          result.endLine,
-        ), result.ranges),
+        onResult: _windowOutput.accept,
       );
       _windows!.configure(
         highlighter: highlighter,
@@ -363,15 +366,15 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     final grammar = known ? highlighter.grammar(widget.language) : null;
     final key = (widget.code, grammar);
     if (key == _documentKey) return;
-    _documentKey = key;
     if (grammar == null) {
       _document = null;
-      return;
+    } else {
+      // Non-windowed content renders all rows in this frame.
+      (_document ??= TokenizedDocument(grammar))
+        ..grammar = grammar
+        ..update(widget.code);
     }
-    // [_list] finishes nonvirtual documents synchronously.
-    (_document ??= TokenizedDocument(grammar))
-      ..grammar = grammar
-      ..update(widget.code, budget: _sliceBudget);
+    _documentKey = key;
   }
 
   void _syncStyles(BuildContext context) {
@@ -379,6 +382,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     if (styles != _stylesKey) {
       _stylesKey = styles;
       _styles = TokenTextStyles(widget.theme, base: widget.textStyle);
+      _plainStyle = TokenStyle(foreground: widget.theme.foreground);
       _strut = StrutStyle.fromTextStyle(_styles.base, forceStrutHeight: true);
       _numberStyle = _styles.base.copyWith(color: widget.theme.lineNumberColor);
       _spans = Expando();
@@ -389,7 +393,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     final metrics = (styles, scaler, _lines, _fonts, _blockSize);
     if (metrics == _metricsKey) return;
     _metricsKey = metrics;
-    _plainSpans = List.filled(_lines.length, null);
+    _plainSpans.clear();
 
     TextPainter measure(String text) => TextPainter(
       text: TextSpan(text: text, style: _styles.base),
@@ -416,57 +420,56 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     label.dispose();
     // The longest line by characters sets the first guess at the content
     // width, until its block is laid out.
-    var longest = 0;
-    for (var i = 1; i < _lines.length; i++) {
-      if (_lines[i].length > _lines[longest].length) longest = i;
-    }
-    final line = _lines[longest];
+    final longest = _lines.longest;
+    final start = _lines.offsets[longest.line];
     // A very long line is measured by its start, scaled to its length.
-    final sample = line.length <= 1000 ? line : line.substring(0, 1000);
+    final sample = _lines.code.substring(
+      start,
+      start + math.min(1000, longest.length),
+    );
     final painter = measure(_shown(sample));
     _widths = LineWidths(
-      sample.isEmpty ? 0 : painter.width * line.length / sample.length,
-      guessBlock: longest ~/ _blockSize,
+      sample.isEmpty ? 0 : painter.width * longest.length / sample.length,
+      guessBlock: longest.line ~/ _blockSize,
     );
     painter.dispose();
     digit.dispose();
   }
 
+  TextSpan _windowSpan(int index, List<StyledRange> ranges) {
+    final children = <TextSpan>[];
+    visitWindowStyles(
+      _lines.offsets[index],
+      _lines.displayEnd(index),
+      ranges,
+      _plainStyle,
+      (start, end, style) {
+        children.add(
+          TextSpan(
+            text: _shown(_lines.code.substring(start, end)),
+            style: _styles[style],
+          ),
+        );
+      },
+    );
+    return TextSpan(style: _styles.base, children: children);
+  }
+
   TextSpan _span(int index, List<DocumentLine> tokenized) {
     if (_windowed) {
-      final source = _windowSource!;
-      final start = index ~/ _windowSize * _windowSize;
-      final end = math.min(start + _windowSize, _lines.length);
       final ranges = _windowOutput.rangesFor(
-        (start, end),
-        () => source.ranges(
-          index,
-          'code',
-          _revision,
-          widget.language,
-          _windows!,
-          windowSize: _windowSize,
-        ),
+        _lines,
+        index,
+        'code',
+        _revision,
+        widget.language,
+        windowSize: _windowSize,
       );
       if (ranges != null) {
         final cached = _windowSpans.remove(index);
         final span = cached != null && identical(cached.$1, ranges)
             ? cached.$2
-            : TextSpan(
-                style: _styles.base,
-                children: [
-                  for (final segment in windowSegments(
-                    _lines[index],
-                    source.offsets[index],
-                    ranges,
-                    TokenStyle(foreground: widget.theme.foreground),
-                  ))
-                    TextSpan(
-                      text: _shown(segment.text),
-                      style: _styles[segment.style],
-                    ),
-                ],
-              );
+            : _windowSpan(index, ranges);
         _windowSpans[index] = (ranges, span);
         final spanLimit = math.max(
           512,
@@ -489,7 +492,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
       );
     }
     return _plainSpans[index] ??= TextSpan(
-      text: _shown(_lines[index]),
+      text: _shown(_lines.text(index)),
       style: _styles.base,
     );
   }
@@ -562,17 +565,11 @@ class _HighlightedCodeState extends State<HighlightedCode> {
   }
 
   Widget _list({required bool virtualize, required ViewportOffset? offset}) {
-    _windowSize = virtualize ? 64 : _lines.length;
+    _windowSize = virtualize ? WindowSource.windowSize : _lines.length;
     _syncDocument(
       widget.highlighter ?? HighlighterScope.of(context),
       windowed: widget.executor != null || virtualize,
     );
-    // Every block is laid out unless virtualized, and recoloring them a
-    // slice at a time would lay them all out again each frame, so they
-    // get their colors at once.
-    if (_document case final document? when !document.isComplete) {
-      document.tokenize();
-    }
     final tokenized = _document?.lines ?? const <DocumentLine>[];
     final count = (_lines.length + _blockSize - 1) ~/ _blockSize;
     final key = (
@@ -585,7 +582,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     );
     if (key != _blocksKey) {
       _blocksKey = key;
-      _blocks = List.filled(count, null);
+      _blocks.clear();
       _held.clear();
       _recentBlocks.clear();
     }
@@ -695,7 +692,7 @@ class _HighlightedCodeState extends State<HighlightedCode> {
         if (_selection.hasSelection) {
           _held.add(oldest);
         } else {
-          _blocks[oldest] = null;
+          _forgetBlock(oldest);
         }
       }
     }

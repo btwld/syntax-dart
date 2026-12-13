@@ -244,13 +244,15 @@ Line slots and controlled views use individual virtualized source rows,
 so line numbers remain aligned when wrapping. Give large sources a bounded
 height to keep layout limited to visible rows.
 
-Large bounded views request only built line windows. They paint plain text
-while colors arrive, advance grammar state before each window, and bound
-retained work. Mounted diff rows retain their source indexes and small-file
-incremental highlights until unmounted, preventing eviction during stationary
-repaints. Unmounted source working sets retain at most eight entries and 1 Mi
-UTF-16 units, with one oversized entry allowed alone. Small sources keep
-incremental highlighting by default.
+Large bounded views paint plain text while syntax colors arrive. They
+request highlighting for the windows needed by mounted rows and advance
+grammar state from the nearest retained checkpoint. After each frame the
+scheduler cancels unfinished requests that have lost their last mounted row.
+A jump can reuse completed windows and checkpoints. Mounted diff rows retain
+their source indexes and small-file highlights across repaints. Unmounted
+source caches retain at most eight entries and 1 Mi UTF-16 units, with one
+oversized entry allowed alone. Small sources keep incremental highlighting
+by default.
 Unbounded code layouts still tokenize synchronously because every row is laid
 out; give large sources a bounded height.
 
