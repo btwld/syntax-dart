@@ -1,8 +1,10 @@
-## Unreleased
+## 0.0.11
 
-- Remove `shrinkWrap` from `PatchView.controlled` and its controlled layout
-  subsystem. A future caller must bring a consumer sketch before reintroducing
-  this mode. Source constructors retain their existing shrink-wrap support.
+- Require `syntax_core` 0.0.4. Share file counts, change pairing and word
+  boundaries across patch rows. Cancel offscreen highlighting requests
+  when navigating to another window.
+- Use a bounded viewport with `PatchView.controlled`. Source constructors
+  retain their existing shrink-wrap support.
 
 - Keep folded file anchors visible on the minimum Flutter SDK by preserving
   the viewport's leading cache across distant row rebases.
