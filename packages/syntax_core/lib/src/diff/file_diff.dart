@@ -136,7 +136,10 @@ enum FileDiffKind {
   copied,
 }
 
-/// The changes to one file.
+/// A snapshot of the changes to one file.
+///
+/// Treat [hunks] and each hunk's lines as immutable. Use [copyWith] to
+/// replace them, even if the file's ID and revision stay the same.
 final class FileDiff {
   /// The changes to one file. Only `diffTexts` fills in [oldLines] and
   /// [newLines].
@@ -262,10 +265,10 @@ final class FileDiff {
   String get path => newPath ?? oldPath ?? '';
 
   /// How many lines were added.
-  int get additions => _count(DiffLineKind.added);
+  int get additions => _counts.added;
 
   /// How many lines were removed.
-  int get deletions => _count(DiffLineKind.removed);
+  int get deletions => _counts.removed;
 
   /// Whether the file was renamed or copied, so it has an old and a new
   /// path to show.
@@ -279,11 +282,12 @@ final class FileDiff {
   /// deletions. Each kind of change that happened gets at least one.
   /// Without changes, both are 0.
   ({int added, int removed}) changeBlocks() {
-    final total = additions + deletions;
+    final counts = _counts;
+    final total = counts.added + counts.removed;
     if (total == 0) return (added: 0, removed: 0);
-    final added = (changeBarSize * additions / total).round().clamp(
-      additions > 0 ? 1 : 0,
-      deletions > 0 ? changeBarSize - 1 : changeBarSize,
+    final added = (changeBarSize * counts.added / total).round().clamp(
+      counts.added > 0 ? 1 : 0,
+      counts.removed > 0 ? changeBarSize - 1 : changeBarSize,
     );
     return (added: added, removed: changeBarSize - added);
   }
@@ -305,8 +309,20 @@ final class FileDiff {
     return largest;
   }
 
-  int _count(DiffLineKind kind) => hunks.fold(
-    0,
-    (sum, hunk) => sum + hunk.lines.where((l) => l.kind == kind).length,
-  );
+  // Weak keys keep the const constructor and let old snapshots be collected.
+  // Counters, labels and change bars all read the same two numbers.
+  static final _statistics = Expando<({int added, int removed})>();
+  ({int added, int removed}) get _counts => _statistics[this] ??= _countLines();
+
+  // Partial patches can have inaccurate hunk headers.
+  ({int added, int removed}) _countLines() {
+    var added = 0, removed = 0;
+    for (final hunk in hunks) {
+      for (final line in hunk.lines) {
+        if (line.kind == DiffLineKind.added) added++;
+        if (line.kind == DiffLineKind.removed) removed++;
+      }
+    }
+    return (added: added, removed: removed);
+  }
 }
