@@ -80,7 +80,8 @@ void main() {
       maxEntries: entries,
       maxCodeUnits: units,
       onChanged: changed ?? () {},
-      onError: error,
+      // Failures these tests cause on purpose stay out of the test log.
+      onError: error ?? (_, _) {},
     );
     addTearDown(result.dispose);
     return result;
@@ -340,6 +341,31 @@ void main() {
       expect(scheduler.entryCount, 2);
     },
   );
+
+  test('a failure nobody listens for is reported to Flutter', () async {
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previous);
+    final scheduler = HighlightWindowScheduler(
+      highlighter: highlighter,
+      theme: githubDarkTheme,
+      executor: executor.call,
+      onChanged: () {},
+    );
+    addTearDown(scheduler.dispose);
+    final window = request('a');
+    scheduler.rangesFor(window);
+    await _tick();
+    executor.jobs.single.completeError(StateError('invalid grammar'));
+    await _tick();
+    expect(reported.single.exception, isStateError);
+    expect(reported.single.library, 'syntax_flutter');
+    // The window stays plain and is not tried again.
+    expect(scheduler.rangesFor(window), isNull);
+    await _tick();
+    expect(executor.requests, hasLength(1));
+  });
 
   test(
     'an evicted failure does not displace another visible oversize window',
