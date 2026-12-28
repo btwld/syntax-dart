@@ -368,6 +368,51 @@ void main() {
   });
 
   test(
+    'repainting more failed windows than fit reports each failure once',
+    () async {
+      final failures = {
+        for (var i = 0; i < 24; i++) request('$i'): StateError('window $i'),
+      };
+      final reported = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = previous);
+      var attempts = 0;
+      final scheduler = HighlightWindowScheduler(
+        highlighter: highlighter,
+        theme: githubDarkTheme,
+        executor:
+            (
+              input, {
+              required highlighter,
+              required theme,
+              required cancellation,
+            }) async {
+              attempts++;
+              throw failures[input]!;
+            },
+        onChanged: () {},
+      );
+      addTearDown(scheduler.dispose);
+
+      // Three frames can drain 24 windows at eight per frame. Keep repainting
+      // the same viewport to catch retries after the scheduler should be idle.
+      for (var frame = 0; frame < 6; frame++) {
+        for (final window in failures.keys) {
+          expect(scheduler.rangesFor(window), isNull);
+        }
+        await _tick();
+      }
+      expect(
+        reported.map((details) => details.exception),
+        unorderedEquals(failures.values),
+      );
+      expect(attempts, failures.length);
+      expect(scheduler.pendingCount, 0);
+    },
+  );
+
+  test(
     'an evicted failure does not displace another visible oversize window',
     () async {
       final old = request('old', code: 'a' * 100);

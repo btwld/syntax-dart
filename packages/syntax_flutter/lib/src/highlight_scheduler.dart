@@ -78,6 +78,10 @@ final class HighlightWindowScheduler {
   bool _disposed = false, _scheduled = false;
   _Job? _active;
   final _entries = <Object, _Job>{};
+
+  // A viewport can show more windows than maxEntries. Remember their failures
+  // independently so repainting doesn't retry and report them on every frame.
+  static const _maxFailedWindows = 1024;
   final _failedWindows = <Object>{};
 
   // Keep failure metadata without retaining the source outside the code-unit
@@ -225,7 +229,7 @@ final class HighlightWindowScheduler {
           !job.cancellation.isCancelled &&
           error is! HighlightCancelled) {
         _failedWindows.add(_failureKey(job.request));
-        if (_failedWindows.length > maxEntries) {
+        if (_failedWindows.length > _maxFailedWindows) {
           _failedWindows.remove(_failedWindows.first);
         }
         (onError ?? _reportError)(error, stack);
