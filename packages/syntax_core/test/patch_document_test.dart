@@ -456,6 +456,34 @@ void main() {
     });
   });
 
+  test(
+    'a hunk header with a stray carriage return is diagnosed, not thrown',
+    () {
+      // The first `@@` line ends in CR inside an LF patch, so it is no hunk
+      // header. The files and their diagnostics must still line up.
+      const patch =
+          'diff --git a/x b/x\n'
+          '@@ -1 +1 @@\r\n'
+          'diff --git \n'
+          '@@ -1,2 +1,2 @@\n'
+          '-- \n';
+      final document = parsePatchDocuments(patch).single;
+      expect(document.files, hasLength(2));
+      expect(
+        [for (final d in document.diagnostics) (d.line, d.message)],
+        [
+          (2, 'Invalid hunk header'),
+          (3, 'No complete file header'),
+          (4, 'Hunk counts do not match its content'),
+        ],
+      );
+      expect(
+        () => parsePatchDocuments(patch, strict: true),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('PatchDocument snapshots caller-owned collections', () {
     final files = parsePatch(_patch);
     final diagnostics = [const PatchDiagnostic(1, 'Example')];

@@ -43,10 +43,6 @@ final _commitHeader = RegExp(
   caseSensitive: false,
 );
 
-final _hunkHeader = RegExp(
-  r'^@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@ ?(.*)$',
-);
-
 /// Parses unified diffs, concatenated `git log -p` commits, or a `git
 /// format-patch` mailbox, retaining introductions and original transport.
 ///
@@ -84,12 +80,7 @@ List<PatchDocument> parsePatchDocuments(String source, {bool strict = false}) {
   for (var i = 0; i + 1 < boundaries.length; i++) {
     final part = source.substring(boundaries[i], boundaries[i + 1]);
     final lines = part.split('\n');
-    // Only normalize a temporary view of transport lines. Keep [part] intact.
-    final normalized = [
-      for (final line in lines)
-        line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
-    ];
-    final start = normalized.indexWhere(
+    final start = lines.indexWhere(
       (line) =>
           line.startsWith('diff --git ') ||
           (!mailbox && line.startsWith('--- ')),
@@ -99,17 +90,19 @@ List<PatchDocument> parsePatchDocuments(String source, {bool strict = false}) {
         : lines.take(start).map((line) => '$line\n').join();
     final commit = _commitHeader.firstMatch(introduction);
     final hash = commit?[1] ?? commit?[2];
+    // In a mailbox, only the part after the introduction is a patch.
+    final firstLine = mailbox && start > 0 ? start : 0;
+    final parsed = parsePatchWithProblems(
+      mailbox ? part.substring(introduction.length) : part,
+    );
     final files = [
-      for (final file in parsePatch(
-        mailbox ? part.substring(introduction.length) : part,
-      ))
+      for (final file in parsed.files)
         hash == null ? file : file.copyWith(identity: '$hash:${file.id}'),
     ];
-    final diagnostics = _diagnose(
-      normalized,
-      files,
-      start: mailbox ? (start < 0 ? normalized.length : start) : 0,
-    );
+    final diagnostics = [
+      for (final problem in parsed.problems)
+        PatchDiagnostic(problem.line + firstLine, problem.message),
+    ];
     if (strict && diagnostics.isNotEmpty) {
       final first = diagnostics.first;
       final offset = lines
@@ -127,92 +120,4 @@ List<PatchDocument> parsePatchDocuments(String source, {bool strict = false}) {
     );
   }
   return List.unmodifiable(documents);
-}
-
-List<PatchDiagnostic> _diagnose(
-  List<String> lines,
-  List<FileDiff> files, {
-  int start = 0,
-}) {
-  final diagnostics = <PatchDiagnostic>[];
-  final hunks = files.expand((file) => file.hunks).iterator;
-  final fileHeaders = <int>[];
-  var inFile = false;
-  var sawHunk = false;
-  for (var i = start; i < lines.length; i++) {
-    final line = lines[i];
-    if (line.startsWith('diff --git ')) {
-      fileHeaders.add(i + 1);
-      inFile = true;
-      sawHunk = false;
-    } else if (line.startsWith('--- ') &&
-        i + 1 < lines.length &&
-        lines[i + 1].startsWith('+++ ')) {
-      if (!inFile || sawHunk) fileHeaders.add(i + 1);
-      inFile = true;
-      sawHunk = false;
-      i++;
-    } else if (line.startsWith('--- ')) {
-      diagnostics.add(PatchDiagnostic(i + 1, 'No complete file header'));
-    } else if (line.startsWith('@@')) {
-      if (!inFile) {
-        diagnostics.add(PatchDiagnostic(i + 1, 'Hunk has no file header'));
-      } else if (!_hunkHeader.hasMatch(line)) {
-        diagnostics.add(PatchDiagnostic(i + 1, 'Invalid hunk header'));
-      } else if (hunks.moveNext()) {
-        sawHunk = true;
-        final hunk = hunks.current;
-        var oldCount = hunk.lines.where((l) => l.oldNumber != null).length;
-        var newCount = hunk.lines.where((l) => l.newNumber != null).length;
-        if (oldCount != hunk.oldCount || newCount != hunk.newCount) {
-          diagnostics.add(
-            PatchDiagnostic(i + 1, 'Hunk counts do not match its content'),
-          );
-        }
-        // Skip consumed content so removed text such as "-- a/path" is not
-        // mistaken for another file header. No-newline markers consume a
-        // transport line without adding a DiffLine.
-        for (var consumed = 0; consumed < hunk.lines.length; consumed++) {
-          i++;
-          while (i + 1 < lines.length &&
-              lines[i + 1] == r'\ No newline at end of file') {
-            i++;
-          }
-        }
-        // parsePatch stops at the declared counts or the first unexpected
-        // marker. Inspect remaining raw content too, so excess lines cannot
-        // disappear silently. File headers and mail signatures end the hunk.
-        while (i + 1 < lines.length) {
-          final next = lines[i + 1];
-          if (next.isEmpty || next.startsWith('--- ') || next == '-- ') break;
-          if (next == r'\ No newline at end of file') {
-            i++;
-            continue;
-          }
-          final marker = next[0];
-          if (marker != ' ' && marker != '-' && marker != '+') break;
-          if (marker != '+') oldCount++;
-          if (marker != '-') newCount++;
-          i++;
-          if (oldCount > hunk.oldCount || newCount > hunk.newCount) {
-            diagnostics.add(
-              PatchDiagnostic(
-                i + 1,
-                'Hunk content exceeds its declared counts',
-              ),
-            );
-          }
-        }
-      }
-    }
-  }
-  for (var i = 0; i < files.length; i++) {
-    if (files[i].oldPath == null && files[i].newPath == null) {
-      diagnostics.add(
-        PatchDiagnostic(fileHeaders[i], 'No complete file header'),
-      );
-    }
-  }
-  diagnostics.sort((a, b) => a.line.compareTo(b.line));
-  return diagnostics;
 }
