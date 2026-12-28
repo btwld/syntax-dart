@@ -125,20 +125,11 @@ final class DiffTextSelection extends RowSelectionDelegate {
 
   void _recordBoundary(
     TextCell cell,
-    RowSelectionDelegate delegate,
+    EdgeRowSelectionDelegate delegate,
     SelectionEdgeUpdateEvent event,
     int offset,
   ) {
-    if (!_accepts(cell)) return;
-    final local = MatrixUtils.transformPoint(
-      Matrix4.inverted(delegate.getTransformTo(null)),
-      event.globalPosition,
-    );
-    if (!local.isFinite ||
-        local.dy < 0 ||
-        local.dy >= delegate.containerSize.height) {
-      return;
-    }
+    if (!_accepts(cell) || !delegate.containsEdge(event)) return;
     if (event.type == SelectionEventType.startEdgeUpdate) {
       _startBoundary = (cell, offset);
     } else {
@@ -481,10 +472,9 @@ final class _DiffSelectableCellState extends State<DiffSelectableCell> {
 /// Keep both split columns registered. Replacing the other column with a
 /// disabled container would leave the next drag without an initial anchor
 /// until Flutter registers that column again after a frame.
-final class _CellSelection extends RowSelectionDelegate {
+final class _CellSelection extends EdgeRowSelectionDelegate {
   _CellSelection(this.accepts, this.restore);
 
-  void Function(SelectionEdgeUpdateEvent, int)? onEdge;
   final bool Function() accepts;
   final void Function(RowSelectionDelegate) restore;
 
@@ -495,25 +485,8 @@ final class _CellSelection extends RowSelectionDelegate {
   }
 
   @override
-  SelectionResult dispatchSelectionEvent(SelectionEvent event) {
-    if (event is! ClearSelectionEvent && !accepts()) {
-      return SelectionResult.none;
-    }
-    final result = super.dispatchSelectionEvent(event);
-    if (event is SelectionEdgeUpdateEvent &&
-        event.granularity == TextGranularity.character) {
-      final range = getSelection();
-      final offset = range != null
-          ? (event.type == SelectionEventType.startEdgeUpdate
-                ? range.startOffset
-                : range.endOffset)
-          : switch (result) {
-              SelectionResult.previous => 0,
-              SelectionResult.next => contentLength,
-              _ => null,
-            };
-      if (offset != null) onEdge?.call(event, offset);
-    }
-    return result;
-  }
+  SelectionResult dispatchSelectionEvent(SelectionEvent event) =>
+      event is! ClearSelectionEvent && !accepts()
+      ? SelectionResult.none
+      : super.dispatchSelectionEvent(event);
 }

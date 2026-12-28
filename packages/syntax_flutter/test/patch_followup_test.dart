@@ -10,8 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'patch_composition_test.dart'
-    show app, caret, copy, gutter, select, selection;
+import 'patch_helpers.dart' show app, caret, copy, gutter, select, selection;
 
 void main() {
   for (final reverse in [false, true]) {

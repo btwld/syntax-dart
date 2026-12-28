@@ -1,3 +1,24 @@
+## Unreleased
+
+- `parsePatchDocuments` no longer throws `RangeError` on a malformed hunk
+  header. Diagnostics now come from the same pass as `parsePatch`, so files
+  and their diagnostics cannot disagree.
+- An unchanged last line shown by expanding context reports
+  `noNewlineAtEnd` when the new text ends without a line break.
+- Add `FileDiff.hunkIndexForLine`, `FileDiff.gapBounds`,
+  `FileDiff.lineNumberDigits`, `DiffHunk.oldEnd` and `DiffHunk.newEnd`, so
+  renderers share one copy of the line coordinates a layout uses.
+- Add `DiffIndicators.marker` and `HunkSeparatorStyle.header` for the gutter
+  marker and hunk separator text every renderer shows.
+- Add `SourceLineEndings`, which resolves the line terminators of a full
+  source lazily, for copying unchanged lines.
+- `renderDiffHtml` takes `labels` and words notices and hidden lines with
+  them instead of printing enum names. Add `DiffLabels.unchangedLines`.
+- `layoutDiff` returns `DiffLayout`, so its row lookups need no cast.
+- `themeTokens` copies each merged run once, so a long line of same-style
+  tokens is themed in linear time. `DiffLayout.rowForFile` is constant time
+  and `rowForLine` only looks at its own file's rows.
+
 ## 0.0.4
 
 - Count additions and deletions once per file snapshot. Replace a changed

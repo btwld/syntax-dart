@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:syntax_core/syntax.dart';
 
@@ -59,6 +60,8 @@ final class HighlightWindowScheduler {
   final void Function(HighlightWindowResult)? onResult;
 
   /// Receives executor failures. Cancellation is not reported as an error.
+  /// Without it, failures go to [FlutterError.reportError], so a throwing
+  /// executor does not just leave its windows plain.
   final void Function(Object, StackTrace)? onError;
 
   /// Maximum retained windows, including queued and stale active work.
@@ -225,7 +228,7 @@ final class HighlightWindowScheduler {
         if (_failedWindows.length > maxEntries) {
           _failedWindows.remove(_failedWindows.first);
         }
-        onError?.call(error, stack);
+        (onError ?? _reportError)(error, stack);
       }
     } finally {
       job.done = true;
@@ -288,6 +291,15 @@ final class _Job {
   bool done = false;
   HighlightWindowResult? result;
 }
+
+void _reportError(Object error, StackTrace stack) => FlutterError.reportError(
+  FlutterErrorDetails(
+    exception: error,
+    stack: stack,
+    library: 'syntax_flutter',
+    context: ErrorDescription('while highlighting a window of code'),
+  ),
+);
 
 final _frameCache = HighlightWindowCache(yieldControl: _nextFrame);
 

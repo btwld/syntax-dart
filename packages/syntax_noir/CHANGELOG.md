@@ -1,3 +1,8 @@
+## Unreleased
+
+- Needs the next `syntax_core` release: gutter widths, change markers and
+  hunk separator text now come from `syntax_core`.
+
 ## 0.0.4
 
 - Require `syntax_core` 0.0.4 and reuse the file snapshot's addition and

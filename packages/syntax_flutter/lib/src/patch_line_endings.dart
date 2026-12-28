@@ -1,7 +1,5 @@
 import 'package:syntax_core/syntax.dart';
 
-import 'source_line_endings.dart';
-
 /// A file's compact index of recorded hunk terminators and lazy context cursors.
 class PatchLineEndings {
   /// Indexes [file] once, retaining ranges into the existing hunk line lists.

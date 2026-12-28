@@ -1,8 +1,8 @@
 import 'document.dart';
 import 'grammar/grammar.dart';
-import 'grammar/scope_stack.dart';
 import 'regex/engine.dart';
 import 'theme/theme.dart';
+import 'themed_token.dart';
 
 /// A language a [Highlighter] can tokenize: a TextMate grammar plus its
 /// name and aliases.
@@ -66,50 +66,6 @@ final class Language {
 
   /// The raw TextMate grammar.
   final Map<String, Object?> grammar;
-}
-
-/// A token with its text and resolved style.
-final class ThemedToken {
-  /// A token of [text] at [offset] painted with [style].
-  const ThemedToken(this.text, this.offset, this.style, this.scopes);
-
-  /// The token's text.
-  final String text;
-
-  /// Offset of [text] in its line, in UTF-16 code units.
-  final int offset;
-
-  /// How to paint [text].
-  final TokenStyle style;
-
-  /// Scopes of the first raw token merged into this one.
-  final ScopeStack scopes;
-
-  @override
-  String toString() => '${colorToHex(style.foreground)} "$text"';
-}
-
-/// Applies [theme] to one line's raw [tokens], merging adjacent tokens with
-/// the same style. [tokens] must come from tokenizing [line].
-List<ThemedToken> themeTokens(
-  String line,
-  List<Token> tokens,
-  SyntaxTheme theme,
-) {
-  final result = <ThemedToken>[];
-  for (final token in tokens) {
-    final style = theme.styleFor(token.scopes);
-    final text = line.substring(token.start, token.end);
-    if (result.isNotEmpty && result.last.style == style) {
-      final last = result.removeLast();
-      result.add(
-        ThemedToken(last.text + text, last.offset, style, last.scopes),
-      );
-    } else {
-      result.add(ThemedToken(text, token.start, style, token.scopes));
-    }
-  }
-  return result;
 }
 
 /// Tokenizes and themes code with TextMate grammars.

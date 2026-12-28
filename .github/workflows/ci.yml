@@ -68,16 +68,12 @@ jobs:
         working-directory: packages/syntax_core
         run: dart test
 
-      # The web runs on the browser's RegExp engine, so run the tests that
-      # don't read fixtures with dart:io there too.
+      # The web runs on the browser's RegExp engine, so run the tests there
+      # too. The ones that read fixtures with dart:io are tagged
+      # @TestOn('vm') and skip themselves.
       - name: Test syntax_core (Chrome)
         working-directory: packages/syntax_core
-        run: >-
-          dart test -p chrome
-          test/translator_test.dart
-          test/highlighter_test.dart
-          test/document_test.dart
-          test/diff_budget_test.dart
+        run: dart test -p chrome
 
       - name: Test syntax_flutter
         working-directory: packages/syntax_flutter

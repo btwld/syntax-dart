@@ -40,13 +40,6 @@ HighlightedCode code(
   borderRadius: borderRadius,
 );
 
-Finder block(int index) =>
-    find.byWidgetPredicate((w) => w is CodeBlock && w.index == index);
-
-/// The paragraph with a block's code; the gutter's comes first.
-Finder codeOf(int index) =>
-    find.descendant(of: block(index), matching: find.byType(RichText)).last;
-
 Finder numbersOf(int index) =>
     find.descendant(of: block(index), matching: find.byType(RichText)).first;
 
@@ -67,42 +60,8 @@ ScrollableState scrollable(WidgetTester tester, AxisDirection direction) =>
 
 bool colored(TextSpan span) => span.children?.isNotEmpty ?? false;
 
-/// Records text copied to the clipboard.
-String? Function() recordClipboard(WidgetTester tester) {
-  String? copied;
-  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-    SystemChannels.platform,
-    (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied = (call.arguments as Map)['text'] as String?;
-      }
-      return null;
-    },
-  );
-  addTearDown(
-    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      null,
-    ),
-  );
-  return () => copied;
-}
-
 SelectableRegionState region(WidgetTester tester) =>
     tester.state<SelectableRegionState>(find.byType(SelectableRegion));
-
-/// Copies the selection as the keyboard shortcut does, which keeps it.
-Future<void> copy(WidgetTester tester) async {
-  Actions.invoke(
-    tester.element(
-      find.byWidgetPredicate(
-        (w) => w is SelectionContainer && w.delegate is CodeSelectionDelegate,
-      ),
-    ),
-    CopySelectionTextIntent.copy,
-  );
-  await tester.pump();
-}
 
 void jumpToEnd(WidgetTester tester) {
   final position = scrollable(tester, AxisDirection.down).position;

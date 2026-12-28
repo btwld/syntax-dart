@@ -1,11 +1,13 @@
 import 'highlighter.dart';
+import 'html_escape.dart';
 import 'theme/theme.dart';
+import 'themed_token.dart';
 
 /// Renders highlighted lines as a `<pre>` block with inline styles, in the
 /// same shape as Shiki's `codeToHtml`.
 String renderHtml(List<List<ThemedToken>> lines, SyntaxTheme theme) {
   final out = StringBuffer()
-    ..write('<pre class="syntax ${_escape(theme.name)}" style="')
+    ..write('<pre class="syntax ${escapeHtml(theme.name)}" style="')
     ..write('background-color:${colorToHex(theme.background)};')
     ..write('color:${colorToHex(theme.foreground)}"><code>');
   for (var i = 0; i < lines.length; i++) {
@@ -16,7 +18,7 @@ String renderHtml(List<List<ThemedToken>> lines, SyntaxTheme theme) {
         ..write('<span style="')
         ..write(_css(token.style))
         ..write('">')
-        ..write(_escape(token.text))
+        ..write(escapeHtml(token.text))
         ..write('</span>');
     }
     out.write('</span>');
@@ -41,12 +43,6 @@ String _css(TokenStyle style) {
   }
   return css.toString();
 }
-
-String _escape(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 
 /// Renders highlighted lines with 24-bit ANSI escape codes, for terminals.
 /// Set [background] to paint the theme's background across each full row.

@@ -98,11 +98,7 @@ final class PatchPainter {
         out.add(labels.notice(notice), _muted(base));
       case syntax.DiffHunkHeaderRow(:final hunk, :final collapsed):
         if (collapsed) out.add('▸ ', _muted(base));
-        final header =
-            hunkSeparatorStyle != syntax.HunkSeparatorStyle.compact ||
-                hunk.section.isEmpty
-            ? hunk.header
-            : hunk.section;
+        final header = hunkSeparatorStyle.header(hunk);
         final sectionStart = header.length - hunk.section.length;
         out
           ..add(header.substring(0, sectionStart), _muted(base))
@@ -210,8 +206,7 @@ final class PatchPainter {
     List<int?> numbers,
   ) {
     final base = _lineBackground(line.kind);
-    final digits = _digits[file] ??=
-        '${math.max(files[file].maxLineNumber, 1)}'.length;
+    final digits = _digits[file] ??= files[file].lineNumberDigits;
     final numberStyle = TextStyle(
       color: noirColor(theme.lineNumberForeground, over: base),
       backgroundColor: noirColor(base),
@@ -219,20 +214,15 @@ final class PatchPainter {
     for (final n in showLineNumbers ? numbers : <int?>[]) {
       out.add('${(n?.toString() ?? '').padLeft(digits)} ', numberStyle);
     }
-    final (marker, color) = switch (line.kind) {
-      syntax.DiffLineKind.added => ('+', _colors.inserted),
-      syntax.DiffLineKind.removed => ('−', _colors.removed),
-      syntax.DiffLineKind.context => (' ', _colors.muted),
+    final color = switch (line.kind) {
+      syntax.DiffLineKind.added => _colors.inserted,
+      syntax.DiffLineKind.removed => _colors.removed,
+      syntax.DiffLineKind.context => _colors.muted,
     };
-    out.add(
-      !showChangeIndicators || indicators == syntax.DiffIndicators.none
-          ? '  '
-          : indicators == syntax.DiffIndicators.bars &&
-                line.kind != syntax.DiffLineKind.context
-          ? '┃ '
-          : '$marker ',
-      _bold(color, base),
-    );
+    final shown = showChangeIndicators
+        ? indicators
+        : syntax.DiffIndicators.none;
+    out.add('${shown.marker(line.kind)} ', _bold(color, base));
   }
 
   void _code(_LineBuilder out, int file, syntax.DiffLine line, int codeOffset) {

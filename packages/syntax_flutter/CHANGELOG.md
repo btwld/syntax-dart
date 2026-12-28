@@ -1,3 +1,18 @@
+## Unreleased
+
+- Needs the next `syntax_core` release for its shared line coordinates.
+- Report a failing `executor` through `FlutterError.reportError` when a
+  `HighlightWindowScheduler` has no `onError`, instead of leaving its windows
+  plain without a trace.
+- `PatchView` measures its line height and gutter widths again when a font
+  finishes loading, as `HighlightedCode` does.
+- Dragging a gutter selection near the edge of a `PatchView` nested in
+  another scroll view scrolls from the edge the reader can reach, as in
+  `HighlightedCode`.
+- Expanding the collapsed lines after a hunk that only removes lines keeps
+  the reader in place when the lines before the hunk are shown too. The view
+  used to move back two rows.
+
 ## 0.0.11
 
 - Require `syntax_core` 0.0.4. Share file counts, change pairing and word

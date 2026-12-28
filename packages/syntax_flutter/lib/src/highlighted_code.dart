@@ -7,8 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
+import 'code_metrics.dart';
 import 'code_rows.dart';
 import 'code_view_controller.dart';
+import 'gutter_drag.dart';
 import 'highlight_scheduler.dart';
 import 'highlighter_scope.dart';
 import 'indexed_viewport.dart';
@@ -395,29 +397,9 @@ class _HighlightedCodeState extends State<HighlightedCode> {
     _metricsKey = metrics;
     _plainSpans.clear();
 
-    TextPainter measure(String text) => TextPainter(
-      text: TextSpan(text: text, style: _styles.base),
-      strutStyle: _strut,
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-    )..layout();
-    final digit = measure('0');
-    _lineHeight = digit.height;
-    // The widest label: the widest digit, as many times as the last line
-    // number has digits. Figures can be proportional.
-    var widest = '0';
-    var widestWidth = digit.width;
-    for (var d = 1; d <= 9; d++) {
-      final painter = measure('$d');
-      if (painter.width > widestWidth) {
-        widest = '$d';
-        widestWidth = painter.width;
-      }
-      painter.dispose();
-    }
-    final label = measure(widest * '${_lines.length}'.length);
-    _gutterWidth = label.width + 16;
-    label.dispose();
+    final measured = CodeMetrics(_styles.base, scaler, strut: _strut);
+    _lineHeight = measured.lineHeight;
+    _gutterWidth = measured.gutterWidth('${_lines.length}'.length);
     // The longest line by characters sets the first guess at the content
     // width, until its block is laid out.
     final longest = _lines.longest;
@@ -427,13 +409,12 @@ class _HighlightedCodeState extends State<HighlightedCode> {
       start,
       start + math.min(1000, longest.length),
     );
-    final painter = measure(_shown(sample));
+    final painter = measured.measure(_shown(sample));
     _widths = LineWidths(
       sample.isEmpty ? 0 : painter.width * longest.length / sample.length,
       guessBlock: longest.line ~/ _blockSize,
     );
     painter.dispose();
-    digit.dispose();
   }
 
   TextSpan _windowSpan(int index, List<StyledRange> ranges) {

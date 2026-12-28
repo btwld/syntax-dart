@@ -1,13 +1,15 @@
-import 'diff/diff_highlight.dart';
-import 'diff/diff_layout.dart';
-import 'diff/file_diff.dart';
-import 'diff/word_diff.dart';
-import 'highlighter.dart';
-import 'theme/theme.dart';
+import '../highlighter.dart';
+import '../html_escape.dart';
+import '../theme/theme.dart';
+import 'diff_highlight.dart';
+import 'diff_labels.dart';
+import 'diff_layout.dart';
+import 'file_diff.dart';
+import 'word_diff.dart';
 
-/// Safe token decoration for static HTML output. Text and attributes are escaped.
+/// Safe line decoration for static HTML output. Text and attributes are escaped.
 final class HtmlDecoration {
-  /// Adds a CSS class, tooltip, and plain text around one token.
+  /// Adds a CSS class, tooltip, and plain text around one line.
   const HtmlDecoration({
     this.className = '',
     this.title,
@@ -21,14 +23,15 @@ final class HtmlDecoration {
   /// Optional browser tooltip.
   final String? title;
 
-  /// Escaped text before the source token.
+  /// Escaped text before the line's code.
   final String before;
 
-  /// Escaped text after the source token.
+  /// Escaped text after the line's code.
   final String after;
 }
 
-/// Renders a static file patch with unified or aligned split rows.
+/// Renders a static file patch with unified or aligned split rows. Notices
+/// and collapsed lines are worded by [labels].
 String renderDiffHtml(
   Iterable<FileDiff> files, {
   required Highlighter highlighter,
@@ -37,6 +40,7 @@ String renderDiffHtml(
   InlineDiffMode inlineDiffMode = InlineDiffMode.mergedWords,
   bool expandAll = false,
   bool wrap = false,
+  DiffLabels labels = const DiffLabels(),
   HtmlDecoration? Function(FileDiff file, DiffLine line)? decorateLine,
 }) {
   final list = files.toList();
@@ -86,39 +90,37 @@ String renderDiffHtml(
         output.token(line.text.substring(pos, next), {
           for (final entry in segmentsByTheme.entries)
             entry.key: entry.value[indices[entry.key]!].style,
-        }, changed ? const HtmlDecoration(className: 'changed') : null),
+        }, changed: changed),
       );
       pos = next;
     }
     final decoration = decorateLine?.call(file, line);
     final number = old ? line.oldNumber : line.newNumber ?? line.oldNumber;
-    return '<td class="${line.kind.name} ${_escape(decoration?.className ?? '')}"${decoration?.title == null ? '' : ' title="${_escape(decoration!.title!)}"'}>'
-        '<span class="gutter" aria-hidden="true">${number ?? ''} ${line.kind == DiffLineKind.added
-            ? '+'
-            : line.kind == DiffLineKind.removed
-            ? '−'
-            : ' '}</span>'
-        '${_escape(decoration?.before ?? '')}<code>$code</code>${_escape(decoration?.after ?? '')}</td>';
+    return '<td class="${line.kind.name} ${escapeHtml(decoration?.className ?? '')}"${decoration?.title == null ? '' : ' title="${escapeHtml(decoration!.title!)}"'}>'
+        '<span class="gutter" aria-hidden="true">${number ?? ''} ${DiffIndicators.classic.marker(line.kind)}</span>'
+        '${escapeHtml(decoration?.before ?? '')}<code>$code</code>${escapeHtml(decoration?.after ?? '')}</td>';
   }
 
   final body = StringBuffer('<table class="diff"><tbody>');
   final columns = mode == DiffMode.split ? 2 : 1;
   for (final row in DiffLayout(list, mode: mode, expandAll: expandAll)) {
     final file = list[row.file];
-    body.write('<tr data-file="${_escape(file.id)}">');
+    body.write('<tr data-file="${escapeHtml(file.id)}">');
     switch (row) {
       case DiffFileHeaderRow():
-        body.write('<th colspan="$columns">${_escape(file.path)}</th>');
+        body.write('<th colspan="$columns">${escapeHtml(file.path)}</th>');
       case DiffHunkHeaderRow(:final hunk):
         body.write(
-          '<td class="separator" colspan="$columns">${_escape(hunk.header)}</td>',
+          '<td class="separator" colspan="$columns">${escapeHtml(hunk.header)}</td>',
         );
       case DiffGapRow(:final count):
         body.write(
-          '<td class="separator" colspan="$columns">$count unchanged lines</td>',
+          '<td class="separator" colspan="$columns">${escapeHtml(labels.unchangedLines(count))}</td>',
         );
       case DiffNoticeRow(:final notice):
-        body.write('<td colspan="$columns">${_escape(notice.name)}</td>');
+        body.write(
+          '<td colspan="$columns">${escapeHtml(labels.notice(notice))}</td>',
+        );
       case DiffLineRow(:final line):
         body.write(lineHtml(file, line));
       case DiffPairRow(:final left, :final right):
@@ -147,9 +149,9 @@ final class _HtmlOutput {
   final List<(String, String, String)> _rules = [];
   String token(
     String text,
-    Map<String, TokenStyle> styles,
-    HtmlDecoration? decoration,
-  ) {
+    Map<String, TokenStyle> styles, {
+    required bool changed,
+  }) {
     final key = styles.entries
         .map((e) => '${e.key}:${_css(e.value)}')
         .join('|');
@@ -160,7 +162,7 @@ final class _HtmlOutput {
       }
       return name;
     });
-    return '${_escape(decoration?.before ?? '')}<span class="$name ${_escape(decoration?.className ?? '')}"${decoration?.title == null ? '' : ' title="${_escape(decoration!.title!)}"'}>${_escape(text)}</span>${_escape(decoration?.after ?? '')}';
+    return '<span class="$name${changed ? ' changed' : ''}">${escapeHtml(text)}</span>';
   }
 
   String finish(String body) {
@@ -201,10 +203,5 @@ final class _HtmlOutput {
   }
 }
 
-String _escape(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 String _css(TokenStyle style) =>
     'color:${colorToHex(style.foreground)};${style.background == null ? '' : 'background:${colorToHex(style.background!)};'}font-weight:${style.bold ? 'bold' : 'normal'};font-style:${style.italic ? 'italic' : 'normal'};text-decoration:${[if (style.underline) 'underline', if (style.strikethrough) 'line-through', if (!style.underline && !style.strikethrough) 'none'].join(' ')}';

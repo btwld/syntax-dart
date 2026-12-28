@@ -35,6 +35,10 @@ class DiffLabels {
   String showUnchangedLines(int count) =>
       count == 1 ? 'Show 1 unchanged line' : 'Show $count unchanged lines';
 
+  /// How a static rendering names [count] unchanged lines it leaves out.
+  String unchangedLines(int count) =>
+      count == 1 ? '1 unchanged line' : '$count unchanged lines';
+
   /// What screen readers announce for a file's header.
   String fileHeader(FileDiff file) {
     final additions = file.additions;

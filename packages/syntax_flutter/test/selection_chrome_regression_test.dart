@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'material_free_test.dart' show expectPlainTree, focusAction, neutralApp;
+import 'plain_tree_helpers.dart' show expectPlainTree, focusAction, neutralApp;
 
 const _cursor = Color(0xffff00aa);
 const _theme = SyntaxTheme(

@@ -4,40 +4,11 @@ import 'dart:collection';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
-import 'package:syntax_flutter/src/source_line_endings.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'patch_composition_test.dart' show app, copy, select, selection;
+import 'patch_helpers.dart' show app, copy, select, selection;
 
 void main() {
-  test(
-    'million-line fallback reads only requested context and keeps a cursor',
-    () {
-      final lines = _CountedLines(List.filled(1000000, 'alpha'));
-      final endings = SourceLineEndings('alpha\r\n' * 1000000, lines);
-      expect(lines.reads, 0);
-      expect(endings.endingAt(1), '\r\n');
-      expect(lines.reads, 1);
-      expect(endings.endingAt(2), '\r\n');
-      expect(lines.reads, 2);
-      expect(endings.endingAt(2), '\r\n');
-      expect(lines.reads, 2);
-      expect(endings.endingAt(1), '\r\n');
-      expect(lines.reads, 3);
-    },
-  );
-
-  test(
-    'lazy context cursor preserves mixed terminators and backward queries',
-    () {
-      final endings = SourceLineEndings('a\r\nb\nc\rd', ['a', 'b', 'c', 'd']);
-      expect(endings.endingAt(3), '\r');
-      expect(endings.endingAt(1), '\r\n');
-      expect(endings.endingAt(2), '\n');
-      expect(endings.endingAt(4), '\n');
-    },
-  );
-
   testWidgets(
     'two-character copy in million-line full source needs no ending',
     (tester) async {

@@ -9,6 +9,7 @@ import 'package:syntax_core/syntax.dart';
 import 'chrome.dart';
 import 'diff_context.dart';
 import 'diff_text_selection.dart';
+import 'gutter_drag.dart';
 import 'highlight_scheduler.dart';
 import 'highlighter_scope.dart';
 import 'horizontal_scroll.dart';
@@ -385,7 +386,14 @@ class _PatchViewState<T> extends State<PatchView<T>>
   int? _stickyFile;
   final _nativeSelection = DiffTextSelection();
   final _lineFocus = FocusNode();
-  final _gutterCells = <(int, DiffSide, int), BuildContext>{};
+  late final _drag = GutterDrag<(int, DiffSide, int)>(
+    vsync: this,
+    // A drag stays within the file it started in.
+    accepts: (cell) => _files[cell.$1].id == _dragAnchor?.file.id,
+    onExtend: (cell) => _extendTo(
+      DiffLineContext(file: _files[cell.$1], side: cell.$2, line: cell.$3),
+    ),
+  );
   final _annotationsByLine =
       <(String, DiffSide, int), List<DiffAnnotation<T>>>{};
   void _rebuild(VoidCallback callback) => setState(callback);
@@ -404,9 +412,6 @@ class _PatchViewState<T> extends State<PatchView<T>>
   String? _copiedText;
   final _lineEndings = <FileDiff, PatchLineEndings>{};
   DiffLineContext? _dragAnchor;
-  Offset? _pointer;
-  late final Ticker _autoScroll = createTicker(_scrollTick);
-  Duration _lastTick = Duration.zero;
   Object? _sourceKey, _highlightKey;
   List<FileDiff> _files = const [];
   final _largeDiffs = Expando<bool>();
@@ -576,7 +581,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
     _indexedLayout = null;
     _localSelection = null;
     _stopDrag();
-    _gutterCells.clear();
+    _drag.clear();
   }
 
   DiffHighlightCache _highlightsFor(Highlighter highlighter, FileDiff file) {
@@ -680,8 +685,13 @@ class _PatchViewState<T> extends State<PatchView<T>>
     _nativeSelection.onBegin = () => _setSelection(null);
     _syncSource();
     widget.controller?.addListener(_controllerChanged);
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
     _reportSelection();
   }
+
+  /// A font that loads later, such as one fetched at run time, changes the
+  /// line height and gutter widths the palette measured with the fallback.
+  void _fontsChanged() => setState(() => _palette = null);
 
   @override
   void didUpdateWidget(PatchView<T> oldWidget) {
@@ -701,7 +711,8 @@ class _PatchViewState<T> extends State<PatchView<T>>
   @override
   void dispose() {
     widget.controller?.removeListener(_controllerChanged);
-    _autoScroll.dispose();
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    _drag.dispose();
     _nativeSelection.dispose();
     _lineFocus.dispose();
     _windows?.dispose();
@@ -739,14 +750,13 @@ class _PatchViewState<T> extends State<PatchView<T>>
     if (key.$2 == 'old' || key.$2 == 'new') {
       final line = rows.rowForLine(file, key.$3, oldSide: key.$2 == 'old');
       if (line != null || widget.controller == null) return line;
-      for (final hunk in _files[file].hunks) {
-        final start = key.$2 == 'old' ? hunk.oldStart : hunk.newStart;
-        final count = key.$2 == 'old' ? hunk.oldCount : hunk.newCount;
-        if (key.$3 >= start && key.$3 < start + count) {
-          return rows.rowForSection(file, hunk.newStart);
-        }
-      }
-      return null;
+      final hunk = _files[file].hunkIndexForLine(
+        key.$3,
+        oldSide: key.$2 == 'old',
+      );
+      return hunk < 0
+          ? null
+          : rows.rowForSection(file, _files[file].hunks[hunk].newStart);
     }
     if (key.$2 == 'hunk') {
       return rows.rowForSection(file, key.$3) ?? rows.rowForLine(file, key.$3);
@@ -755,21 +765,16 @@ class _PatchViewState<T> extends State<PatchView<T>>
       final hunks = _files[file].hunks;
       final hunk = key.$3;
       final prev = hunk > 0 && hunk <= hunks.length ? hunks[hunk - 1] : null;
-      final firstNew = prev == null
-          ? 1
-          : (prev.newCount == 0
-                ? prev.newStart
-                : prev.newStart + prev.newCount);
-      final expandedRow = rows.rowForLine(file, firstNew);
+      final expandedRow = rows.rowForLine(
+        file,
+        prev == null ? 1 : prev.newEnd + 1,
+      );
       if (expandedRow != null) return expandedRow;
       if (prev != null) {
+        // A hunk without new lines ends on the old side.
         final prevEnd =
-            rows.rowForLine(file, firstNew - 1) ??
-            rows.rowForLine(
-              file,
-              prev.oldStart + math.max(prev.oldCount - 1, 0),
-              oldSide: true,
-            );
+            (prev.newCount == 0 ? null : rows.rowForLine(file, prev.newEnd)) ??
+            rows.rowForLine(file, prev.oldEnd, oldSide: true);
         if (prevEnd != null && prevEnd + 1 < rows.length) return prevEnd + 1;
       }
       final fileRow = rows.rowForFile(file);

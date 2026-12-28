@@ -5,9 +5,9 @@ import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/src/diff_text_selection.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'highlighted_code_test.dart' show recordClipboard;
-import 'material_free_test.dart' show expectPlainTree;
-import 'patch_composition_test.dart' show app, selection;
+import 'code_helpers.dart' show recordClipboard;
+import 'patch_helpers.dart' show app, selection;
+import 'plain_tree_helpers.dart' show expectPlainTree;
 
 Future<void> shortcut(
   WidgetTester tester,

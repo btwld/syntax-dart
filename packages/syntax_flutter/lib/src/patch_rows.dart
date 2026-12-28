@@ -1,11 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
 import 'chrome_action.dart';
 import 'chrome_glyph.dart';
 import 'chrome_scope.dart';
+import 'code_metrics.dart';
 import 'horizontal_scroll.dart';
 import 'selection_chrome.dart';
 import 'styles.dart';
@@ -122,43 +121,17 @@ final class PatchPalette {
           DiffLineKind.context => background,
         };
 
-  TextPainter _measure(String text) => TextPainter(
-    text: TextSpan(text: text, style: code),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
-  )..layout();
-
-  late final (double height, String widestDigit) _digitMetrics = () {
-    final zero = _measure('0');
-    final height = zero.height;
-    var widest = '0';
-    var widestWidth = zero.width;
-    zero.dispose();
-    for (var d = 1; d <= 9; d++) {
-      final painter = _measure('$d');
-      if (painter.width > widestWidth) {
-        widest = '$d';
-        widestWidth = painter.width;
-      }
-      painter.dispose();
-    }
-    return (height, widest);
-  }();
+  late final _metrics = CodeMetrics(code, scaler);
 
   /// Height of one line of code.
-  double get lineHeight => _digitMetrics.$1;
+  double get lineHeight => _metrics.lineHeight;
   // A palette outlives source revisions; measured widths must not retain them.
   final _gutterWidths = Expando<double>();
 
   /// Width of one line-number column, sized for [file]'s largest line number
   /// using the widest digit (`0`–`9`).
-  double gutterWidth(FileDiff file) => _gutterWidths[file] ??= (() {
-    final digits = '${math.max(file.maxLineNumber, 1)}'.length;
-    final painter = _measure(_digitMetrics.$2 * digits);
-    final width = painter.width + 16;
-    painter.dispose();
-    return width;
-  })();
+  double gutterWidth(FileDiff file) =>
+      _gutterWidths[file] ??= _metrics.gutterWidth(file.lineNumberDigits);
 }
 
 /// A notice row shown when there are no files or a file has no lines.
@@ -446,9 +419,7 @@ class PatchHunkHeaderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseStyle = palette.mutedText;
-    final header = style != HunkSeparatorStyle.compact || hunk.section.isEmpty
-        ? hunk.header
-        : hunk.section;
+    final header = style.header(hunk);
     final sectionStart = header.length - hunk.section.length;
     return Container(
       color: palette.hunkBackground,
