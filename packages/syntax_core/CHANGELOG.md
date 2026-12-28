@@ -1,3 +1,9 @@
+## Unreleased
+
+- `parsePatchDocuments` no longer throws `RangeError` on a malformed hunk
+  header. Diagnostics now come from the same pass as `parsePatch`, so files
+  and their diagnostics cannot disagree.
+
 ## 0.0.4
 
 - Count additions and deletions once per file snapshot. Replace a changed

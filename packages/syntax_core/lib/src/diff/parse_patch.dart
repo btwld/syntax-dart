@@ -16,7 +16,24 @@ final RegExp _hunkHeader = RegExp(
 ///
 /// Transport CRLF is distinguished from source CRLF. Display text excludes
 /// carriage returns; source terminators remain available for serialization.
-List<FileDiff> parsePatch(String patch) {
+List<FileDiff> parsePatch(String patch) => _parse(patch, <PatchProblem>[]);
+
+/// A problem found while parsing: its one-based line in the patch and what
+/// is wrong there.
+typedef PatchProblem = ({int line, String message});
+
+/// [parsePatch], also reporting what it had to skip or repair, in line
+/// order. For `parsePatchDocuments`.
+({List<FileDiff> files, List<PatchProblem> problems}) parsePatchWithProblems(
+  String patch,
+) {
+  final problems = <PatchProblem>[];
+  final files = _parse(patch, problems);
+  problems.sort((a, b) => a.line.compareTo(b.line));
+  return (files: files, problems: problems);
+}
+
+List<FileDiff> _parse(String patch, List<PatchProblem> problems) {
   final rawLines = patch.split('\n');
   final header = rawLines
       .where(
@@ -36,9 +53,13 @@ List<FileDiff> parsePatch(String patch) {
   _FileBuilder? file;
 
   void finish() {
-    if (file != null) {
-      files.add(file!.build().copyWith(patchLineEnding: transport));
+    final builder = file;
+    if (builder == null) return;
+    final built = builder.build();
+    if (built.oldPath == null && built.newPath == null) {
+      problems.add((line: builder.line, message: 'No complete file header'));
     }
+    files.add(built.copyWith(patchLineEnding: transport));
     file = null;
   }
 
@@ -47,7 +68,7 @@ List<FileDiff> parsePatch(String patch) {
     final line = lines[i];
     if (line.startsWith('diff --git ')) {
       finish();
-      file = _FileBuilder()..readGitPaths(line.substring(11));
+      file = _FileBuilder(i + 1)..readGitPaths(line.substring(11));
       i++;
     } else if (line.startsWith('--- ') &&
         i + 1 < lines.length &&
@@ -55,7 +76,7 @@ List<FileDiff> parsePatch(String patch) {
       // Plain unified diffs start each file here.
       if (file == null || file!.hunks.isNotEmpty) {
         finish();
-        file = _FileBuilder();
+        file = _FileBuilder(i + 1);
       }
       file!
         ..oldPath = _pathField(line.substring(4))
@@ -63,11 +84,14 @@ List<FileDiff> parsePatch(String patch) {
         ..sawPathLines = true;
       i += 2;
     } else if (line.startsWith('@@') && file != null) {
-      i = _readHunk(lines, i, file!);
-    } else if (file != null && file!.hunks.isEmpty) {
-      file!.readHeaderLine(line);
-      i++;
+      i = _readHunk(lines, i, file!, problems);
     } else {
+      if (line.startsWith('@@')) {
+        problems.add((line: i + 1, message: 'Hunk has no file header'));
+      } else if (line.startsWith('--- ')) {
+        problems.add((line: i + 1, message: 'No complete file header'));
+      }
+      if (file != null && file!.hunks.isEmpty) file!.readHeaderLine(line);
       i++;
     }
   }
@@ -76,7 +100,13 @@ List<FileDiff> parsePatch(String patch) {
 }
 
 /// Reads the hunk starting at [start] and returns the index after it.
-int _readHunk(List<String> lines, int start, _FileBuilder file) {
+/// Report and skip content past the hunk's declared counts.
+int _readHunk(
+  List<String> lines,
+  int start,
+  _FileBuilder file,
+  List<PatchProblem> problems,
+) {
   final m = _hunkHeader.firstMatch(lines[start]);
   // A left-out count means 1. More than 9 digits is no real line number,
   // and would overflow differently on the VM and the web.
@@ -88,7 +118,10 @@ int _readHunk(List<String> lines, int start, _FileBuilder file) {
         final digits => int.parse(digits),
       },
   ];
-  if (m == null || numbers.contains(null)) return start + 1;
+  if (m == null || numbers.contains(null)) {
+    problems.add((line: start + 1, message: 'Invalid hunk header'));
+    return start + 1;
+  }
   final [oldStart!, oldCount!, newStart!, newCount!] = numbers;
 
   final diffLines = <DiffLine>[];
@@ -150,6 +183,34 @@ int _readHunk(List<String> lines, int start, _FileBuilder file) {
       diffLines.isNotEmpty) {
     diffLines.add(_withoutNewline(diffLines.removeLast()));
     i++;
+  }
+  if (oldLeft > 0 || newLeft > 0) {
+    problems.add((
+      line: start + 1,
+      message: 'Hunk counts do not match its content',
+    ));
+  }
+  // The loop above stops at the declared counts or the first unexpected
+  // marker. Look at what follows, so excess lines cannot disappear
+  // silently. File headers and mail signatures end the hunk.
+  while (i < lines.length) {
+    final line = lines[i];
+    if (line.isEmpty || line.startsWith('--- ') || line == '-- ') break;
+    if (line == r'\ No newline at end of file') {
+      i++;
+      continue;
+    }
+    final marker = line[0];
+    if (marker != ' ' && marker != '-' && marker != '+') break;
+    if (marker != '+') oldLeft--;
+    if (marker != '-') newLeft--;
+    i++;
+    if (oldLeft < 0 || newLeft < 0) {
+      problems.add((
+        line: i,
+        message: 'Hunk content exceeds its declared counts',
+      ));
+    }
   }
 
   file.hunks.add(
@@ -276,6 +337,10 @@ String _unquote(String path) {
 }
 
 final class _FileBuilder {
+  _FileBuilder(this.line);
+
+  /// The one-based line of the header that started this file.
+  final int line;
   String? oldPath;
   String? newPath;
   bool added = false;

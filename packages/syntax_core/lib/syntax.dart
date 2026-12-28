@@ -22,7 +22,7 @@ export 'src/diff/diff_layout.dart';
 export 'src/diff/diff_selection.dart';
 export 'src/diff/diff_texts.dart';
 export 'src/diff/file_diff.dart';
-export 'src/diff/parse_patch.dart';
+export 'src/diff/parse_patch.dart' show parsePatch;
 export 'src/diff/patch_document.dart';
 export 'src/diff/word_diff.dart';
 export 'src/document.dart';
