@@ -283,7 +283,7 @@ class _PatchViewState extends State<PatchView> {
 
   int _codeWidth(syntax.DiffRow row, int width) {
     final digits = widget.showLineNumbers
-        ? '${math.max(_files[row.file].maxLineNumber, 1)}'.length
+        ? _files[row.file].lineNumberDigits
         : -1;
     return math.max(
       1,

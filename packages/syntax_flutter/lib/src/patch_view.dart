@@ -409,6 +409,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
   Duration _lastTick = Duration.zero;
   Object? _sourceKey, _highlightKey;
   List<FileDiff> _files = const [];
+  final _fileIndices = <String, int>{};
   final _largeDiffs = Expando<bool>();
   final _horizontal = HorizontalCodeGroup();
   final _highlights = MountedResourceCache<DiffHighlightCache>(
@@ -421,7 +422,8 @@ class _PatchViewState<T> extends State<PatchView<T>>
   PatchWindowHighlights? _windowHighlights;
   Object? _windowKey;
   bool _repaintScheduled = false;
-  List<DiffRow> _geometryRows = const [];
+  static final _emptyLayout = DiffLayout(const []);
+  DiffLayout _geometryRows = _emptyLayout;
   int _leadingCount = 0;
   final _headerRows = <int, int?>{};
   IndexedViewportLayout? _indexedLayout;
@@ -432,7 +434,6 @@ class _PatchViewState<T> extends State<PatchView<T>>
 
   int? _headerForFile(int file) => _headerRows.putIfAbsent(file, () {
     final rows = _geometryRows;
-    if (rows is! DiffLayout) return null;
     final row = rows.rowForFile(file);
     return row != null && rows[row] is DiffFileHeaderRow
         ? row + _leadingCount
@@ -572,7 +573,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
     _stickyFile = widget.leading == null ? 0 : null;
     _pinnedFile = null;
     _headerRows.clear();
-    _geometryRows = const [];
+    _geometryRows = _emptyLayout;
     _indexedLayout = null;
     _localSelection = null;
     _stopDrag();
@@ -729,24 +730,21 @@ class _PatchViewState<T> extends State<PatchView<T>>
     };
   }
 
-  int? _indexOf(Object key, List<DiffRow> rows) {
-    if (key is! (String, String, int) || rows is! DiffLayout) return null;
-    final file = _files.indexWhere((file) => file.id == key.$1);
-    if (file < 0) return null;
-    if (widget.controller?.isCollapsed(_files[file].id) == true) {
+  int? _indexOf(Object key, DiffLayout rows) {
+    if (key is! (String, String, int)) return null;
+    final file = _fileIndices[key.$1];
+    if (file == null) return null;
+    if (widget.controller?.isCollapsed(key.$1) == true) {
       return rows.rowForFile(file);
     }
     if (key.$2 == 'old' || key.$2 == 'new') {
-      final line = rows.rowForLine(file, key.$3, oldSide: key.$2 == 'old');
+      final old = key.$2 == 'old';
+      final line = rows.rowForLine(file, key.$3, oldSide: old);
       if (line != null || widget.controller == null) return line;
-      for (final hunk in _files[file].hunks) {
-        final start = key.$2 == 'old' ? hunk.oldStart : hunk.newStart;
-        final count = key.$2 == 'old' ? hunk.oldCount : hunk.newCount;
-        if (key.$3 >= start && key.$3 < start + count) {
-          return rows.rowForSection(file, hunk.newStart);
-        }
-      }
-      return null;
+      final hunk = _files[file].hunkIndexForLine(key.$3, oldSide: old);
+      return hunk < 0
+          ? null
+          : rows.rowForSection(file, _files[file].hunks[hunk].newStart);
     }
     if (key.$2 == 'hunk') {
       return rows.rowForSection(file, key.$3) ?? rows.rowForLine(file, key.$3);
@@ -755,21 +753,17 @@ class _PatchViewState<T> extends State<PatchView<T>>
       final hunks = _files[file].hunks;
       final hunk = key.$3;
       final prev = hunk > 0 && hunk <= hunks.length ? hunks[hunk - 1] : null;
-      final firstNew = prev == null
-          ? 1
-          : (prev.newCount == 0
-                ? prev.newStart
-                : prev.newStart + prev.newCount);
-      final expandedRow = rows.rowForLine(file, firstNew);
+      final expandedRow = rows.rowForLine(
+        file,
+        prev == null ? 1 : prev.newEnd + 1,
+      );
       if (expandedRow != null) return expandedRow;
       if (prev != null) {
+        // A deletion ends on the old side. A folded hunk only has a header.
         final prevEnd =
-            rows.rowForLine(file, firstNew - 1) ??
-            rows.rowForLine(
-              file,
-              prev.oldStart + math.max(prev.oldCount - 1, 0),
-              oldSide: true,
-            );
+            (prev.newCount == 0 ? null : rows.rowForLine(file, prev.newEnd)) ??
+            rows.rowForLine(file, prev.oldEnd, oldSide: true) ??
+            rows.rowForSection(file, prev.newStart);
         if (prevEnd != null && prevEnd + 1 < rows.length) return prevEnd + 1;
       }
       final fileRow = rows.rowForFile(file);
@@ -798,8 +792,15 @@ class _PatchViewState<T> extends State<PatchView<T>>
     final windows = _windowsFor(highlighter);
     final revealRow = _pendingRevealRow();
 
+    // Callers can edit the same files list in place between builds.
+    _fileIndices.clear();
+    final revisions = <String, int>{};
+    for (final (index, file) in _files.indexed) {
+      final id = file.id;
+      _fileIndices[id] ??= index;
+      revisions[id] = file.revision;
+    }
     _annotationsByLine.clear();
-    final revisions = {for (final file in _files) file.id: file.revision};
     for (final annotation
         in widget.controller?.annotations ?? widget.annotations) {
       if (revisions[annotation.fileId] != annotation.revision) continue;

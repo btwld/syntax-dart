@@ -318,6 +318,33 @@ void main() {
     }
   });
 
+  testWidgets('removing a file in place drops its mounted gap bar', (
+    tester,
+  ) async {
+    final files = [
+      diffTexts('before', 'after', path: 'first.dart'),
+      diffTexts('a\nb\nc', 'a\nb\nd', path: 'last.dart', contextLines: 0),
+    ];
+    late StateSetter update;
+    await pump(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) {
+          update = setState;
+          return PatchView<void>(files: files, theme: githubDarkTheme);
+        },
+      ),
+    );
+    final gap = find.text('Show 2 unchanged lines');
+    expect(gap, findsOneWidget);
+
+    update(() => files.removeLast());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(gap, findsNothing);
+    expect(find.text('first.dart'), findsOneWidget);
+  });
+
   testWidgets('without context, the line before a deletion is kept', (
     tester,
   ) async {
@@ -342,6 +369,108 @@ void main() {
     await tester.tap(find.text('Show 4 unchanged lines'));
     await tester.pump();
     expect(numbersBeside(tester, 'final v4 = 4;'), ['4', '4']);
+  });
+
+  testWidgets(
+    'expanding the lines after a deletion keeps the reader in place',
+    (tester) async {
+      // Line 100 is deleted, and every third line from 110 on changes, so the
+      // view has enough rows below to read from the collapsed lines after
+      // the deletion.
+      var newText = lines(1, 200).replaceFirst('final v100 = 100;\n', '');
+      for (var n = 110; n < 200; n += 3) {
+        newText = newText.replaceFirst('final v$n = $n;', 'final w$n = $n;');
+      }
+      await pump(
+        tester,
+        host(
+          (collapsed, expanded, toggleFile, expandGap) =>
+              PatchView<void>.fromTexts(
+                oldText: lines(1, 200),
+                newText: newText,
+                contextLines: 0,
+                theme: githubDarkTheme,
+                collapsed: collapsed,
+                expanded: expanded,
+                onToggleFile: toggleFile,
+                onExpandGap: expandGap,
+              ),
+        ),
+      );
+      await tester.tap(find.text('Show 99 unchanged lines'));
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(find.byType(PatchView<void>)).dy;
+      final gap = find.text('Show 9 unchanged lines');
+      await tester.scrollUntilVisible(gap, 200);
+      // Bring the bar to the top in small steps, so it is not dragged past.
+      for (var i = 0; i < 40 && tester.getTopLeft(gap).dy - top > 5; i++) {
+        final step = tester.getTopLeft(gap).dy - top - 4;
+        await tester.drag(
+          find.byType(PatchView<void>),
+          Offset(0, -min(step, 60.0)),
+          touchSlopY: 0,
+        );
+        await tester.pumpAndSettle();
+      }
+      // The bar is now the first row in view.
+      final bar = tester.getTopLeft(gap).dy;
+      expect(bar, inInclusiveRange(top, top + 5));
+      expect(find.text('final v99 = 99;', findRichText: true), findsNothing);
+
+      await tester.tap(gap);
+      await tester.pumpAndSettle();
+      // The first shown line takes the bar's place. The lines before the
+      // deletion stay out of view.
+      expect(
+        tester
+            .getTopLeft(find.text('final v101 = 101;', findRichText: true))
+            .dy,
+        closeTo(bar, 16),
+      );
+      expect(find.text('final v99 = 99;', findRichText: true), findsNothing);
+    },
+  );
+
+  testWidgets('folding a deletion keeps the following gap at the top', (
+    tester,
+  ) async {
+    // Delete line 100 and change lines 110 onward to leave room to scroll.
+    final file = diffTexts(
+      lines(1, 200),
+      [
+        lines(1, 99),
+        lines(101, 109),
+        lines(110, 200).replaceAll('v', 'w'),
+      ].join('\n'),
+      path: 'values.dart',
+      contextLines: 0,
+    );
+    final controller = PatchController<void>([file]);
+    final scroll = ScrollController();
+    addTearDown(controller.dispose);
+    addTearDown(scroll.dispose);
+    await pump(
+      tester,
+      PatchView<void>.controlled(
+        controller: controller,
+        scrollController: scroll,
+        theme: githubDarkTheme,
+      ),
+    );
+    await tester.tap(find.text('Show 99 unchanged lines'));
+    await tester.pumpAndSettle();
+    final gap = find.text('Show 9 unchanged lines');
+    await tester.scrollUntilVisible(gap, 200);
+    await tester.pumpAndSettle();
+    final top = tester.getTopLeft(find.byType(PatchView<void>)).dy;
+    scroll.jumpTo(scroll.offset + tester.getTopLeft(gap).dy - top);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(gap).dy, closeTo(top, 1));
+
+    controller.setHunkCollapsed(file.id, 0, true);
+    await tester.pumpAndSettle();
+    expect(gap, findsOneWidget);
+    expect(tester.getTopLeft(gap).dy, closeTo(top, 1));
   });
 
   testWidgets('only code is selectable', (tester) async {
