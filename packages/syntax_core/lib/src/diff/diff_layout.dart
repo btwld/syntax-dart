@@ -21,7 +21,16 @@ enum DiffIndicators {
   bars,
 
   /// No change marker.
-  none,
+  none;
+
+  /// What a line of [kind] shows in its gutter: `+` or `−`, a bar, or a
+  /// space for an unchanged line and for [none].
+  String marker(DiffLineKind kind) => switch ((this, kind)) {
+    (none, _) || (_, DiffLineKind.context) => ' ',
+    (bars, _) => '┃',
+    (_, DiffLineKind.added) => '+',
+    (_, DiffLineKind.removed) => '−',
+  };
 }
 
 /// Built-in presentation of context gaps and section metadata.
@@ -36,7 +45,12 @@ enum HunkSeparatorStyle {
   metadata,
 
   /// A minimal gap indicator.
-  minimal,
+  minimal;
+
+  /// The text a hunk's separator shows: [DiffHunk.header], or only its
+  /// section in [compact] when the hunk has one.
+  String header(DiffHunk hunk) =>
+      this == compact && hunk.section.isNotEmpty ? hunk.section : hunk.header;
 }
 
 /// The unchanged lines before hunk `hunk` of file `file`, or after the
@@ -169,7 +183,7 @@ final class DiffPairRow extends DiffRow {
 ///
 /// [collapsed] and [expanded] refer to files by index, so start them
 /// afresh when [files] changes. The result is empty only when [files] is.
-List<DiffRow> layoutDiff(
+DiffLayout layoutDiff(
   List<FileDiff> files, {
   DiffMode mode = DiffMode.unified,
   Set<int> collapsed = const {},
@@ -184,13 +198,12 @@ final class _RowBlock {
     this.start,
     this.count,
     this.row, {
-    this.file = -1,
     this.oldStart,
     this.newStart,
     this.oldCount = 0,
     this.newCount = 0,
   });
-  final int start, count, file, oldCount, newCount;
+  final int start, count, oldCount, newCount;
   final int? oldStart, newStart;
   final DiffRow Function(int) row;
 }
@@ -214,6 +227,7 @@ final class DiffLayout extends ListBase<DiffRow> {
     RangeError.checkNotNegative(contextThreshold, 'contextThreshold');
     for (var f = 0; f < files.length; f++) {
       final file = files[f];
+      _fileBlocks.add(_blocks.length);
       final closed = file.path.isNotEmpty && collapsed.contains(f);
       if (file.path.isNotEmpty) _one(DiffFileHeaderRow(f, collapsed: closed));
       if (closed) continue;
@@ -247,11 +261,15 @@ final class DiffLayout extends ListBase<DiffRow> {
         if (!folded) _hunk(f, file.hunks[h]);
       }
     }
+    _fileBlocks.add(_blocks.length);
   }
 
   /// Unified or side-by-side presentation of changed source lines.
   final DiffMode mode;
   final List<_RowBlock> _blocks = [];
+
+  /// The index in [_blocks] of each file's first block, then the block count.
+  final List<int> _fileBlocks = [];
   final Map<(int, int), int> _hunkHeaders = {};
   int _length = 0;
 
@@ -280,11 +298,10 @@ final class DiffLayout extends ListBase<DiffRow> {
     return block.row(index - block.start);
   }
 
-  void _one(DiffRow row) => _add(1, (_) => row, file: row.file);
+  void _one(DiffRow row) => _add(1, (_) => row);
   void _add(
     int count,
     DiffRow Function(int) row, {
-    required int file,
     int? oldStart,
     int? newStart,
     int oldCount = 0,
@@ -296,7 +313,6 @@ final class DiffLayout extends ListBase<DiffRow> {
         _length,
         count,
         row,
-        file: file,
         oldStart: oldStart,
         newStart: newStart,
         oldCount: oldCount,
@@ -312,8 +328,9 @@ final class DiffLayout extends ListBase<DiffRow> {
       _debugRowForLineCalls++;
       return true;
     }());
-    for (final block in _blocks) {
-      if (block.file != file) continue;
+    if (file < 0 || file >= _fileBlocks.length - 1) return null;
+    for (var i = _fileBlocks[file]; i < _fileBlocks[file + 1]; i++) {
+      final block = _blocks[i];
       final start = oldSide ? block.oldStart : block.newStart;
       final count = oldSide ? block.oldCount : block.newCount;
       if (start != null && number >= start && number < start + count) {
@@ -332,10 +349,9 @@ final class DiffLayout extends ListBase<DiffRow> {
 
   /// Finds the header row for a zero-based file index.
   int? rowForFile(int file) {
-    for (final block in _blocks) {
-      if (block.file == file) return block.start;
-    }
-    return null;
+    if (file < 0 || file >= _fileBlocks.length - 1) return null;
+    final first = _fileBlocks[file];
+    return first < _fileBlocks[file + 1] ? _blocks[first].start : null;
   }
 
   /// Finds a visible section header by its file index and new-side start line.
@@ -350,18 +366,21 @@ final class DiffLayout extends ListBase<DiffRow> {
   ) {
     final lines = file.newLines;
     if (lines == null) return true;
-    final previous = id.hunk == 0 ? null : file.hunks[id.hunk - 1];
-    final next = id.hunk == file.hunks.length ? null : file.hunks[id.hunk];
-    final first = previous == null ? 1 : _newEnd(previous) + 1;
-    final last = next == null
-        ? lines.length
-        : next.newStart - (next.newCount == 0 ? 0 : 1);
+    final (:first, :last, oldShift: shift) = file.gapBounds(id.hunk);
     final count = math.max(0, last - first + 1);
-    final shift = previous == null ? 0 : _oldEnd(previous) - _newEnd(previous);
     final before = full || count <= threshold
         ? count
         : (expansion?.before ?? 0).clamp(0, count);
     final after = (expansion?.after ?? 0).clamp(0, count - before);
+    final text = file.newText;
+    final unterminated =
+        text != null &&
+            text.isNotEmpty &&
+            !text.endsWith('\n') &&
+            !text.endsWith('\r')
+        ? lines.length
+        : null;
+
     void context(int start, int amount) {
       _add(
         amount,
@@ -372,12 +391,12 @@ final class DiffLayout extends ListBase<DiffRow> {
             lines[n - 1],
             oldNumber: n + shift,
             newNumber: n,
+            noNewlineAtEnd: n == unterminated,
           );
           return mode == DiffMode.unified
               ? DiffLineRow(id.file, line)
               : DiffPairRow(id.file, line, line);
         },
-        file: id.file,
         oldStart: start + shift,
         newStart: start,
         oldCount: amount,
@@ -403,7 +422,6 @@ final class DiffLayout extends ListBase<DiffRow> {
         (j) => mode == DiffMode.unified
             ? DiffLineRow(file, lines[start + j])
             : DiffPairRow(file, lines[start + j], lines[start + j]),
-        file: file,
         oldStart: first.oldNumber,
         newStart: first.newNumber,
         oldCount: first.kind != DiffLineKind.added ? count : 0,
@@ -426,7 +444,6 @@ final class DiffLayout extends ListBase<DiffRow> {
             j < removed ? lines[start + j] : null,
             j < added ? lines[addedStart + j] : null,
           ),
-          file: file,
           oldStart: removed > 0 ? lines[start].oldNumber : null,
           newStart: added > 0 ? lines[addedStart].newNumber : null,
           oldCount: removed,
@@ -447,10 +464,3 @@ DiffNotice _noticeFor(FileDiff file) => switch (file.kind) {
     DiffNotice.noContentChanges,
   FileDiffKind.modified => DiffNotice.noChanges,
 };
-
-/// The last new line a hunk covers; for a hunk without new lines, the line
-/// before it.
-int _newEnd(DiffHunk h) =>
-    h.newCount == 0 ? h.newStart : h.newStart + h.newCount - 1;
-int _oldEnd(DiffHunk h) =>
-    h.oldCount == 0 ? h.oldStart : h.oldStart + h.oldCount - 1;
