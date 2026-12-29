@@ -339,6 +339,45 @@ class RowSelectionDelegate extends StaticSelectionContainerDelegate {
   }
 }
 
+/// A row's delegate that also reports where each character-level selection
+/// edge lands in the row's text, for views that keep selection endpoints
+/// after their rows scroll away.
+class EdgeRowSelectionDelegate extends RowSelectionDelegate {
+  /// Receives an edge update and its offset into this row's text: the
+  /// offset within the row, or the row's start or end when the edge is
+  /// before or after it.
+  void Function(SelectionEdgeUpdateEvent event, int offset)? onEdge;
+
+  /// Whether [globalPosition] is within this row's height. A row parked
+  /// outside the viewport has no usable transform and contains nothing.
+  bool containsEdge(Offset globalPosition) {
+    final inverse = Matrix4.tryInvert(getTransformTo(null));
+    if (inverse == null) return false;
+    final local = MatrixUtils.transformPoint(inverse, globalPosition);
+    return local.isFinite && local.dy >= 0 && local.dy < containerSize.height;
+  }
+
+  @override
+  SelectionResult dispatchSelectionEvent(SelectionEvent event) {
+    final result = super.dispatchSelectionEvent(event);
+    if (event is SelectionEdgeUpdateEvent &&
+        event.granularity == TextGranularity.character) {
+      final range = getSelection();
+      final offset = range != null
+          ? (event.type == SelectionEventType.startEdgeUpdate
+                ? range.startOffset
+                : range.endOffset)
+          : switch (result) {
+              SelectionResult.previous => 0,
+              SelectionResult.next => contentLength,
+              _ => null,
+            };
+      if (offset != null) onEdge?.call(event, offset);
+    }
+    return result;
+  }
+}
+
 /// How many lines each row of [HighlightedCode] shows, as one paragraph.
 ///
 /// A paragraph costs a fixed amount to lay out, and much more per style
@@ -378,20 +417,11 @@ final class CodeSelectionDelegate extends RowSelectionDelegate {
 
   void _recordBoundary(
     int block,
-    _CodeRowSelectionDelegate delegate,
+    EdgeRowSelectionDelegate delegate,
     SelectionEdgeUpdateEvent event,
     int offset,
   ) {
-    if (blockSize != 1) return;
-    final local = MatrixUtils.transformPoint(
-      Matrix4.inverted(delegate.getTransformTo(null)),
-      event.globalPosition,
-    );
-    if (!local.isFinite ||
-        local.dy < 0 ||
-        local.dy >= delegate.containerSize.height) {
-      return;
-    }
+    if (blockSize != 1 || !delegate.containsEdge(event.globalPosition)) return;
     if (event.type == SelectionEventType.startEdgeUpdate) {
       _startBoundary = _position(block, offset);
     } else {
@@ -597,7 +627,7 @@ class CodeBlock extends StatefulWidget {
 }
 
 class _CodeBlockState extends State<CodeBlock> {
-  _CodeRowSelectionDelegate? _delegate;
+  EdgeRowSelectionDelegate? _delegate;
 
   /// Keeps the selection container, and its delegate's context, when line
   /// numbers or wrapping change what wraps it.
@@ -622,7 +652,7 @@ class _CodeBlockState extends State<CodeBlock> {
   void _register() {
     final selection = widget.selection;
     if (selection == null) return;
-    final delegate = _delegate ??= _CodeRowSelectionDelegate();
+    final delegate = _delegate ??= EdgeRowSelectionDelegate();
     delegate.onEdge = (event, offset) =>
         selection._recordBoundary(widget.index, delegate, event, offset);
     selection.addBlock(widget.index, delegate);
@@ -682,29 +712,5 @@ class _CodeBlockState extends State<CodeBlock> {
         Expanded(child: code),
       ],
     );
-  }
-}
-
-class _CodeRowSelectionDelegate extends RowSelectionDelegate {
-  void Function(SelectionEdgeUpdateEvent, int)? onEdge;
-
-  @override
-  SelectionResult dispatchSelectionEvent(SelectionEvent event) {
-    final result = super.dispatchSelectionEvent(event);
-    if (event is SelectionEdgeUpdateEvent &&
-        event.granularity == TextGranularity.character) {
-      final range = getSelection();
-      final offset = range != null
-          ? (event.type == SelectionEventType.startEdgeUpdate
-                ? range.startOffset
-                : range.endOffset)
-          : switch (result) {
-              SelectionResult.previous => 0,
-              SelectionResult.next => contentLength,
-              _ => null,
-            };
-      if (offset != null) onEdge?.call(event, offset);
-    }
-    return result;
   }
 }

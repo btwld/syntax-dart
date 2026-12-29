@@ -9,6 +9,7 @@ import 'package:syntax_core/syntax.dart';
 import 'chrome.dart';
 import 'diff_context.dart';
 import 'diff_text_selection.dart';
+import 'gutter_drag.dart';
 import 'highlight_scheduler.dart';
 import 'highlighter_scope.dart';
 import 'horizontal_scroll.dart';
@@ -385,7 +386,14 @@ class _PatchViewState<T> extends State<PatchView<T>>
   int? _stickyFile;
   final _nativeSelection = DiffTextSelection();
   final _lineFocus = FocusNode();
-  final _gutterCells = <(int, DiffSide, int), BuildContext>{};
+  late final _drag = GutterDrag<(int, DiffSide, int)>(
+    vsync: this,
+    // A drag stays within the file it started in.
+    accepts: (cell) => _files[cell.$1].id == _dragAnchor?.file.id,
+    onExtend: (cell) => _extendTo(
+      DiffLineContext(file: _files[cell.$1], side: cell.$2, line: cell.$3),
+    ),
+  );
   final _annotationsByLine =
       <(String, DiffSide, int), List<DiffAnnotation<T>>>{};
   void _rebuild(VoidCallback callback) => setState(callback);
@@ -404,9 +412,6 @@ class _PatchViewState<T> extends State<PatchView<T>>
   String? _copiedText;
   final _lineEndings = <FileDiff, PatchLineEndings>{};
   DiffLineContext? _dragAnchor;
-  Offset? _pointer;
-  late final Ticker _autoScroll = createTicker(_scrollTick);
-  Duration _lastTick = Duration.zero;
   Object? _sourceKey, _highlightKey;
   List<FileDiff> _files = const [];
   final _fileIndices = <String, int>{};
@@ -418,6 +423,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
   );
   bool _slicing = false;
   PatchPalette? _palette;
+  int _fontGeneration = 0;
   HighlightWindowScheduler? _windows;
   PatchWindowHighlights? _windowHighlights;
   Object? _windowKey;
@@ -577,7 +583,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
     _indexedLayout = null;
     _localSelection = null;
     _stopDrag();
-    _gutterCells.clear();
+    _drag.clear();
   }
 
   DiffHighlightCache _highlightsFor(Highlighter highlighter, FileDiff file) {
@@ -640,6 +646,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
         when p.theme == widget.theme &&
             p.textStyle == textStyle &&
             p.scaler == scaler &&
+            p.fontGeneration == _fontGeneration &&
             p.wrap == widget.wrap &&
             p.backgrounds == widget.showBackgrounds &&
             p.indicators == effectiveIndicators &&
@@ -650,6 +657,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
       widget.theme,
       textStyle,
       scaler,
+      fontGeneration: _fontGeneration,
       wrap: widget.wrap,
       backgrounds: widget.showBackgrounds,
       indicators: effectiveIndicators,
@@ -681,8 +689,13 @@ class _PatchViewState<T> extends State<PatchView<T>>
     _nativeSelection.onBegin = () => _setSelection(null);
     _syncSource();
     widget.controller?.addListener(_controllerChanged);
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
     _reportSelection();
   }
+
+  /// A font that loads later, such as one fetched at run time, changes the
+  /// line height and gutter widths the palette measured with the fallback.
+  void _fontsChanged() => setState(() => _fontGeneration++);
 
   @override
   void didUpdateWidget(PatchView<T> oldWidget) {
@@ -702,7 +715,8 @@ class _PatchViewState<T> extends State<PatchView<T>>
   @override
   void dispose() {
     widget.controller?.removeListener(_controllerChanged);
-    _autoScroll.dispose();
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    _drag.dispose();
     _nativeSelection.dispose();
     _lineFocus.dispose();
     _windows?.dispose();
@@ -843,6 +857,7 @@ class _PatchViewState<T> extends State<PatchView<T>>
       Object.hashAllUnordered(widget.expanded),
       widget.wrap,
       widget.textStyle,
+      _fontGeneration,
       widget.showLineNumbers,
       widget.showChangeIndicators,
       widget.indicators,

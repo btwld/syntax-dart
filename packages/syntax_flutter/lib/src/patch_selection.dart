@@ -43,7 +43,7 @@ extension _PatchSelection<T> on _PatchViewState<T> {
             line: previous.anchor,
           )
         : coordinate;
-    _pointer = event.position;
+    _drag.start(event.position);
     _nativeSelection.beginGutter();
     _extendTo(coordinate);
     _lineFocus.requestFocus();
@@ -69,92 +69,9 @@ extension _PatchSelection<T> on _PatchViewState<T> {
     );
   }
 
-  void _moveDrag(PointerMoveEvent event) {
-    if (_dragAnchor == null) return;
-    _pointer = event.position;
-    _extendDrag();
-    if (!_autoScroll.isActive) {
-      _lastTick = Duration.zero;
-      _autoScroll.start();
-    }
-  }
-
   void _stopDrag() {
     _dragAnchor = null;
-    _pointer = null;
-    if (_autoScroll.isActive) _autoScroll.stop();
-  }
-
-  void _extendDrag() {
-    if (_pointer == null || _dragAnchor == null) return;
-    DiffLineContext? nearest;
-    var distance = double.infinity;
-    for (final entry in _gutterCells.entries) {
-      if (!entry.value.mounted) continue;
-      final (fileIndex, side, number) = entry.key;
-      if (_files[fileIndex].id != _dragAnchor!.file.id) continue;
-      final box = entry.value.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      final y = _pointer!.dy;
-      final x = _pointer!.dx;
-      final dy = y < rect.top
-          ? rect.top - y
-          : y > rect.bottom
-          ? y - rect.bottom
-          : 0.0;
-      final dx = x < rect.left
-          ? rect.left - x
-          : x > rect.right
-          ? x - rect.right
-          : 0.0;
-      final delta = dy * 10000 + dx;
-      if (delta < distance) {
-        nearest = DiffLineContext(
-          file: _files[fileIndex],
-          side: side,
-          line: number,
-        );
-        distance = delta;
-      }
-    }
-    if (nearest != null) _extendTo(nearest);
-  }
-
-  void _scrollTick(Duration elapsed) {
-    final seconds = (elapsed - _lastTick).inMicroseconds / 1000000;
-    _lastTick = elapsed;
-    if (_pointer == null) return;
-    final row = _gutterCells.values
-        .where((context) => context.mounted)
-        .firstOrNull;
-    if (row == null) return;
-    var scrollable = Scrollable.maybeOf(row, axis: Axis.vertical);
-    while (scrollable != null) {
-      final position = scrollable.position;
-      final box = scrollable.context.findRenderObject();
-      if (box is RenderBox && box.hasSize && position.hasContentDimensions) {
-        final rect = box.localToGlobal(Offset.zero) & box.size;
-        final y = _pointer!.dy;
-        final edge = y < rect.top + 24
-            ? y - rect.top - 24
-            : y > rect.bottom - 24
-            ? y - rect.bottom + 24
-            : 0.0;
-        final direction = position.axisDirection == AxisDirection.up ? -1 : 1;
-        final target =
-            (position.pixels + direction * edge.clamp(-100, 100) * 15 * seconds)
-                .clamp(position.minScrollExtent, position.maxScrollExtent);
-        if (target != position.pixels) {
-          position.jumpTo(target);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _extendDrag();
-          });
-          return;
-        }
-      }
-      scrollable = Scrollable.maybeOf(scrollable.context, axis: Axis.vertical);
-    }
+    _drag.stop();
   }
 
   // Native selections and gutter copies share the same per-file range index.
