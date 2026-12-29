@@ -4,6 +4,7 @@ import 'document.dart';
 import 'grammar/grammar.dart';
 import 'highlighter.dart';
 import 'theme/theme.dart';
+import 'themed_token.dart';
 
 /// Source identity and a zero-based, half-open line window to highlight.
 ///

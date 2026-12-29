@@ -40,6 +40,37 @@ void main() {
     }
   });
 
+  group('themeTokens', () {
+    test('merges touching tokens of one style into one substring', () {
+      const line = '  final answer = 42; // forty-two, the answer';
+      final raw = highlighter.tokenize(line, language: 'dart').single;
+      final themed = themeTokens(line, raw, githubDarkTheme);
+      expect(themed.map((token) => token.text).join(), line);
+      var offset = 0;
+      for (var i = 0; i < themed.length; i++) {
+        expect(themed[i].offset, offset);
+        offset += themed[i].text.length;
+        if (i > 0) expect(themed[i].style, isNot(themed[i - 1].style));
+      }
+      expect(themed.length, lessThan(raw.length));
+      expect(themed.last.text, '// forty-two, the answer');
+    });
+
+    test('keeps tokens apart when they do not touch', () {
+      const line = 'var a = 1;';
+      final raw = highlighter.tokenize(line, language: 'dart').single;
+      final scopes = raw.first.scopes;
+      final themed = themeTokens(line, [
+        Token(0, 3, scopes),
+        Token(4, 5, scopes),
+      ], githubDarkTheme);
+      expect(
+        [for (final t in themed) (t.offset, t.text)],
+        [(0, 'var'), (4, 'a')],
+      );
+    });
+  });
+
   test('state carries across lines and converges', () {
     final grammar = highlighter.grammar('dart');
     final a = grammar.tokenizeLine('/* open');

@@ -13,6 +13,11 @@
 - `layoutDiff` returns `DiffLayout`, so its row lookups need no cast.
   `DiffLayout.rowForFile` takes constant time and `rowForLine` scans
   only the requested file's blocks.
+- `themeTokens` copies each merged run once, so a long line of same-style
+  tokens is themed in linear time.
+- `renderDiffHtml` accepts `labels` for notices and collapsed lines. Add
+  `DiffLabels.unchangedLines` for text such as "1 unchanged line".
+  HTML class attributes no longer include trailing spaces.
 
 ## 0.0.4
 
