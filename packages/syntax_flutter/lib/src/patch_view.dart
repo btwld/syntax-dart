@@ -570,10 +570,6 @@ class _PatchViewState<T> extends State<PatchView<T>>
       ],
       _ => const [],
     };
-    _fileIndices.clear();
-    for (var i = 0; i < _files.length; i++) {
-      _fileIndices[_files[i].id] ??= i;
-    }
     _stickyFile = widget.leading == null ? 0 : null;
     _pinnedFile = null;
     _headerRows.clear();
@@ -763,10 +759,11 @@ class _PatchViewState<T> extends State<PatchView<T>>
       );
       if (expandedRow != null) return expandedRow;
       if (prev != null) {
-        // A hunk without new lines ends on the old side.
+        // A deletion ends on the old side. A folded hunk only has a header.
         final prevEnd =
             (prev.newCount == 0 ? null : rows.rowForLine(file, prev.newEnd)) ??
-            rows.rowForLine(file, prev.oldEnd, oldSide: true);
+            rows.rowForLine(file, prev.oldEnd, oldSide: true) ??
+            rows.rowForSection(file, prev.newStart);
         if (prevEnd != null && prevEnd + 1 < rows.length) return prevEnd + 1;
       }
       final fileRow = rows.rowForFile(file);
@@ -795,8 +792,15 @@ class _PatchViewState<T> extends State<PatchView<T>>
     final windows = _windowsFor(highlighter);
     final revealRow = _pendingRevealRow();
 
+    // Callers can edit the same files list in place between builds.
+    _fileIndices.clear();
+    final revisions = <String, int>{};
+    for (final (index, file) in _files.indexed) {
+      final id = file.id;
+      _fileIndices[id] ??= index;
+      revisions[id] = file.revision;
+    }
     _annotationsByLine.clear();
-    final revisions = {for (final file in _files) file.id: file.revision};
     for (final annotation
         in widget.controller?.annotations ?? widget.annotations) {
       if (revisions[annotation.fileId] != annotation.revision) continue;
