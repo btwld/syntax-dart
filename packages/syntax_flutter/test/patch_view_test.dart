@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/langs/dart.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_core/themes/github_light.dart';
+import 'package:syntax_flutter/src/patch_rows.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
 final highlighter = Highlighter(languages: [dartLanguage]);
@@ -115,6 +116,32 @@ void main() {
     expect(all, contains('  int count = 0;'));
     expect(all, contains('  int total = 0;'));
     expect(all.any((t) => t.startsWith('@@ -1,3 +1,3 @@')), isTrue);
+  });
+
+  testWidgets('measures again when system fonts change', (tester) async {
+    await pump(
+      tester,
+      const PatchView<void>.fromPatch(patch, theme: githubDarkTheme),
+    );
+    PatchPalette palette() =>
+        tester.widget<PatchNoticeBar>(find.byType(PatchNoticeBar)).palette;
+    Object layoutKey() => tester
+        .widget<IndexedCodeViewport>(find.byType(IndexedCodeViewport))
+        .layoutKey;
+    final before = palette();
+    final layoutBefore = layoutKey();
+    await tester.pump();
+    expect(palette(), same(before));
+    expect(layoutKey(), layoutBefore);
+    // What the engine sends when a font finishes loading.
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.system.name,
+      SystemChannels.system.codec.encodeMessage({'type': 'fontsChange'}),
+      (_) {},
+    );
+    await tester.pump();
+    expect(palette(), isNot(same(before)));
+    expect(layoutKey(), isNot(layoutBefore));
   });
 
   testWidgets('changed words get a stronger background', (tester) async {

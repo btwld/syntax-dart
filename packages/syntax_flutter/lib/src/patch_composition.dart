@@ -145,12 +145,11 @@ extension _PatchComposition<T> on _PatchViewState<T> {
       final coordinate = DiffLineContext(file: file, side: side, line: number);
       return Builder(
         builder: (context) {
-          _gutterCells.removeWhere((_, context) => !context.mounted);
-          _gutterCells[(fileIndex, side, number)] = context;
+          _drag.track((fileIndex, side, number), context);
           return Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) => _startDrag(coordinate, event),
-            onPointerMove: _moveDrag,
+            onPointerMove: (event) => _drag.move(event.position),
             onPointerUp: (_) => _stopDrag(),
             onPointerCancel: (_) => _stopDrag(),
             child: child,

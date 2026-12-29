@@ -23,10 +23,14 @@ class _CodeLinesState extends State<_CodeLines>
     with SingleTickerProviderStateMixin {
   final _vertical = ScrollController();
   final _focus = FocusNode();
-  final _rows = <int, BuildContext>{};
-  late final Ticker _autoScroll = createTicker(_scrollTick);
-  Duration _lastTick = Duration.zero;
-  Offset? _pointer;
+  late final _drag = GutterDrag<int>(
+    vsync: this,
+    onExtend: (line) {
+      if (controller!.selection?.active != line) {
+        _select(_dragAnchor!, line);
+      }
+    },
+  );
   int? _dragAnchor;
   Object? _reveal;
   int _revealToken = 0;
@@ -40,7 +44,7 @@ class _CodeLinesState extends State<_CodeLines>
 
   @override
   void dispose() {
-    _autoScroll.dispose();
+    _drag.dispose();
     _vertical.dispose();
     _focus.dispose();
     super.dispose();
@@ -61,58 +65,16 @@ class _CodeLinesState extends State<_CodeLines>
 
   void _start(int line, PointerDownEvent event) {
     if (controller == null || !view.selectable || event.buttons != 1) return;
-    final anchor = HardwareKeyboard.instance.isShiftPressed
+    _dragAnchor = HardwareKeyboard.instance.isShiftPressed
         ? controller!.selection?.anchor ?? line
         : line;
-    _dragAnchor = anchor;
-    _pointer = event.position;
-    _select(anchor, line);
-  }
-
-  void _move(PointerMoveEvent event) {
-    if (_dragAnchor == null) return;
-    _pointer = event.position;
-    _extend();
-    if (!_autoScroll.isActive) {
-      _lastTick = Duration.zero;
-      _autoScroll.start();
-    }
+    _drag.start(event.position);
+    _select(_dragAnchor!, line);
   }
 
   void _stop() {
     _dragAnchor = null;
-    _pointer = null;
-    _autoScroll.stop();
-  }
-
-  void _extend() {
-    if (_pointer == null || _dragAnchor == null) return;
-    int? nearest;
-    var distance = double.infinity;
-    for (final entry in _rows.entries) {
-      if (!entry.value.mounted) continue;
-      final box = entry.value.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
-      final top = box.localToGlobal(Offset.zero).dy;
-      final bottom = top + box.size.height;
-      final y = _pointer!.dy;
-      final delta = y < top ? top - y : (y > bottom ? y - bottom : 0.0);
-      if (delta < distance) {
-        nearest = entry.key;
-        distance = delta;
-      }
-    }
-    if (nearest != null && controller!.selection?.active != nearest) {
-      _select(_dragAnchor!, nearest);
-    }
-  }
-
-  Iterable<ScrollableState> _verticalScrollables(BuildContext row) sync* {
-    var scrollable = Scrollable.maybeOf(row, axis: Axis.vertical);
-    while (scrollable != null) {
-      yield scrollable;
-      scrollable = Scrollable.maybeOf(scrollable.context, axis: Axis.vertical);
-    }
+    _drag.stop();
   }
 
   void _revealVertically(BuildContext row) {
@@ -145,59 +107,19 @@ class _CodeLinesState extends State<_CodeLines>
     }
   }
 
-  void _scrollTick(Duration elapsed) {
-    final seconds = (elapsed - _lastTick).inMicroseconds / 1000000;
-    _lastTick = elapsed;
-    if (_pointer == null) return;
-    final row = _rows.values.where((row) => row.mounted).firstOrNull;
-    if (row == null) return;
-    final scrollables = _verticalScrollables(row).toList();
-    for (var i = 0; i < scrollables.length; i++) {
-      final position = scrollables[i].position;
-      if (!position.hasContentDimensions ||
-          position.maxScrollExtent == position.minScrollExtent) {
-        continue;
-      }
-      Rect? bounds;
-      // Intersect enclosing viewports so a partially visible nested view uses
-      // the edge the reader can actually reach.
-      for (final scrollable in scrollables.skip(i)) {
-        final box = scrollable.context.findRenderObject();
-        if (box is! RenderBox || !box.hasSize) continue;
-        final rect = box.localToGlobal(Offset.zero) & box.size;
-        bounds = bounds?.intersect(rect) ?? rect;
-      }
-      if (bounds == null || bounds.isEmpty) continue;
-      final y = _pointer!.dy;
-      final edge = y < bounds.top + 24
-          ? y - bounds.top - 24
-          : (y > bounds.bottom - 24 ? y - bounds.bottom + 24 : 0.0);
-      final direction = position.axisDirection == AxisDirection.up ? -1 : 1;
-      final target =
-          (position.pixels + direction * edge.clamp(-100, 100) * 15 * seconds)
-              .clamp(position.minScrollExtent, position.maxScrollExtent);
-      if (target == position.pixels) continue;
-      position.jumpTo(target);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _extend();
-      });
-      break;
-    }
-  }
-
   void _completeReveal(int token, {required bool cancelled}) {
     if (!mounted || token != _revealToken) return;
     final line = _pendingRevealLine;
     _pendingRevealLine = null;
-    final row = _rows[line];
-    if (!cancelled && row != null && row.mounted) _revealVertically(row);
+    final row = line == null ? null : _drag.cell(line);
+    if (!cancelled && row != null) _revealVertically(row);
   }
 
   void _syncRequests() {
     if (_source != owner._sourceIdentity) {
       _source = owner._sourceIdentity;
       _stop();
-      _rows.clear();
+      _drag.clear();
     }
     final selection = (
       controller,
@@ -235,8 +157,7 @@ class _CodeLinesState extends State<_CodeLines>
   }
 
   Widget _row(BuildContext context, int line) {
-    _rows.removeWhere((_, value) => !value.mounted);
-    _rows[line] = context;
+    _drag.track(line, context);
     final selection = controller?.selection;
     final selected =
         selection != null &&
@@ -265,7 +186,7 @@ class _CodeLinesState extends State<_CodeLines>
             child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: (event) => _start(line, event),
-              onPointerMove: _move,
+              onPointerMove: (event) => _drag.move(event.position),
               onPointerUp: (_) => _stop(),
               onPointerCancel: (_) => _stop(),
               child: SelectionContainer.disabled(
