@@ -43,6 +43,8 @@ final class DiffLine {
 
   /// Original source terminator, independent of patch transport line endings.
   /// [noNewlineAtEnd] takes precedence for an unterminated final source line.
+  /// Expanded context lines keep the default `\n` even for CRLF sources
+  /// so a layout can show them without scanning the full text.
   final String sourceLineEnding;
 
   @override
@@ -137,6 +139,14 @@ final class DiffHunk {
     }
   }
 
+  /// The last new line the hunk covers. With no new lines, the line before
+  /// the hunk, like [newStart].
+  int get newEnd => newCount == 0 ? newStart : newStart + newCount - 1;
+
+  /// The last old line the hunk covers. With no old lines, the line before
+  /// the hunk, like [oldStart].
+  int get oldEnd => oldCount == 0 ? oldStart : oldStart + oldCount - 1;
+
   /// The hunk header as git prints it, for example
   /// `@@ -12,7 +12,9 @@ class Foo`. A count of 1 is left out: `@@ -3 +3 @@`.
   String get header =>
@@ -146,6 +156,12 @@ final class DiffHunk {
   static String _range(int start, int count) =>
       count == 1 ? '$start' : '$start,$count';
 }
+
+/// The unchanged lines between two hunks, or before the first or after the
+/// last: new-file lines [first] to [last], one-based and inclusive, and
+/// empty when [last] is less than [first]. Adding [oldShift] to a new-file
+/// line number gives its old-file number.
+typedef DiffGapBounds = ({int first, int last, int oldShift});
 
 /// What happened to a file.
 enum FileDiffKind {
@@ -328,18 +344,42 @@ final class FileDiff {
   int get maxLineNumber {
     var largest = math.max(oldLines?.length ?? 0, newLines?.length ?? 0);
     for (final hunk in hunks) {
-      largest = math.max(
-        largest,
-        math.max(
-          hunk.oldStart + math.max(hunk.oldCount - 1, 0),
-          hunk.newStart + math.max(hunk.newCount - 1, 0),
-        ),
-      );
+      largest = math.max(largest, math.max(hunk.oldEnd, hunk.newEnd));
     }
     return largest;
   }
 
+  /// How many digits [maxLineNumber] has, for sizing a line-number gutter.
+  int get lineNumberDigits =>
+      _lineNumberDigits[this] ??= '${math.max(maxLineNumber, 1)}'.length;
+
+  /// The index in [hunks] of the hunk that covers the one-based [line] of
+  /// the new file, or of the old file with [oldSide]. Returns -1 when no
+  /// hunk does, and the first match when hunks overlap.
+  int hunkIndexForLine(int line, {bool oldSide = false}) =>
+      (_hunkRanges[this] ??= _HunkRanges(hunks)).find(line, old: oldSide);
+
+  /// The unchanged lines before hunk [hunk], or after the last hunk when
+  /// [hunk] equals the hunk count. Without [newLines], the lines after the
+  /// last hunk are unknown and the result is empty.
+  DiffGapBounds gapBounds(int hunk) {
+    RangeError.checkValueInInterval(hunk, 0, hunks.length, 'hunk');
+    final previous = hunk == 0 ? null : hunks[hunk - 1];
+    final next = hunk == hunks.length ? null : hunks[hunk];
+    final first = previous == null ? 1 : previous.newEnd + 1;
+    return (
+      first: first,
+      last: next == null
+          ? newLines?.length ?? first - 1
+          : next.newStart - (next.newCount == 0 ? 0 : 1),
+      oldShift: previous == null ? 0 : previous.oldEnd - previous.newEnd,
+    );
+  }
+
   // Weak keys keep the const constructor and let old snapshots be collected.
+  static final _lineNumberDigits = Expando<int>();
+  static final _hunkRanges = Expando<_HunkRanges>();
+
   // Counters, labels and change bars all read the same two numbers.
   static final _statistics = Expando<({int added, int removed})>();
   ({int added, int removed}) get _counts => _statistics[this] ??= _countLines();
@@ -354,5 +394,61 @@ final class FileDiff {
       }
     }
     return (added: added, removed: removed);
+  }
+}
+
+typedef _HunkRange = ({int start, int end, int index});
+
+/// The line ranges of a file's hunks on each side, for finding a line's
+/// hunk by binary search.
+final class _HunkRanges {
+  _HunkRanges(this._hunks)
+    : _old = _ranges(_hunks, old: true),
+      _new = _ranges(_hunks, old: false);
+
+  final List<DiffHunk> _hunks;
+
+  /// Null when the hunks are out of order or overlap on that side.
+  final List<_HunkRange>? _old, _new;
+
+  static List<_HunkRange>? _ranges(List<DiffHunk> hunks, {required bool old}) {
+    final ranges = <_HunkRange>[];
+    for (var index = 0; index < hunks.length; index++) {
+      final hunk = hunks[index];
+      final start = old ? hunk.oldStart : hunk.newStart;
+      final count = old ? hunk.oldCount : hunk.newCount;
+      if (count <= 0) continue;
+      final last = ranges.lastOrNull;
+      if (last != null && start < last.end) return null;
+      ranges.add((start: start, end: start + count, index: index));
+    }
+    return ranges;
+  }
+
+  int find(int number, {required bool old}) {
+    final ranges = old ? _old : _new;
+    if (ranges == null) {
+      // Caller-supplied or recovered hunks can be out of order or overlap.
+      // Keep the first matching hunk for these inputs.
+      return _hunks.indexWhere((hunk) {
+        final start = old ? hunk.oldStart : hunk.newStart;
+        final count = old ? hunk.oldCount : hunk.newCount;
+        return number >= start && number < start + count;
+      });
+    }
+    var low = 0;
+    var high = ranges.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      final range = ranges[mid];
+      if (number < range.start) {
+        high = mid;
+      } else if (number >= range.end) {
+        low = mid + 1;
+      } else {
+        return range.index;
+      }
+    }
+    return -1;
   }
 }

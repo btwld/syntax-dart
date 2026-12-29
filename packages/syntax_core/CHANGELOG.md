@@ -3,6 +3,16 @@
 - `parsePatchDocuments` no longer throws `RangeError` on a malformed hunk
   header. Diagnostics now come from the same pass as `parsePatch`, so files
   and their diagnostics cannot disagree.
+- An unchanged last line shown by expanding context reports
+  `noNewlineAtEnd` when the new text ends without a line break.
+- Add `FileDiff.hunkIndexForLine`, `FileDiff.gapBounds`, `DiffGapBounds`,
+  `FileDiff.lineNumberDigits`, `DiffHunk.oldEnd` and `DiffHunk.newEnd` so
+  renderers can share the layout's line coordinates.
+- Add `DiffIndicators.marker` and `HunkSeparatorStyle.header` for gutter
+  markers and hunk separator text.
+- `layoutDiff` returns `DiffLayout`, so its row lookups need no cast.
+  `DiffLayout.rowForFile` takes constant time and `rowForLine` scans
+  only the requested file's blocks.
 
 ## 0.0.4
 
