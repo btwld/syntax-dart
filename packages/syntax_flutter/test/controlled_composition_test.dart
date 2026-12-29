@@ -5,9 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'controlled_patch_test.dart' show collectGarbage;
-import 'material_free_test.dart' show expectPlainTree;
-import 'patch_composition_test.dart' show app, copy, gutter, select;
+import 'patch_helpers.dart' show app, collectGarbage, copy, gutter, select;
+import 'plain_tree_helpers.dart' show expectPlainTree;
 
 void main() {
   for (final mode in DiffMode.values) {

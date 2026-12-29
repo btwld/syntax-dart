@@ -1,3 +1,7 @@
+// Reads fixtures from disk, so it only runs on the VM.
+@TestOn('vm')
+library;
+
 import 'dart:io';
 import 'dart:math';
 

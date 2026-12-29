@@ -1,12 +1,12 @@
 import 'dart:async';
-import 'dart:developer';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'material_free_test.dart' show neutralApp, expectPlainTree;
+import 'patch_helpers.dart' show collectGarbage;
+import 'plain_tree_helpers.dart' show expectPlainTree, neutralApp;
 
 class _TrackedController extends PatchController<String> {
   _TrackedController(super.files);
@@ -45,16 +45,6 @@ WeakReference<FileDiff> replace(
   ).copyWith(identity: 'a');
   controller.setFiles([file]);
   return WeakReference(file);
-}
-
-Future<void> collectGarbage() async {
-  final barrier = reachabilityBarrier;
-  final storage = <List<int>>[];
-  while (reachabilityBarrier < barrier + 2) {
-    await Future<void>.delayed(Duration.zero);
-    storage.add(List.generate(30000, (n) => n));
-    if (storage.length > 100) storage.removeAt(0);
-  }
 }
 
 void main() {

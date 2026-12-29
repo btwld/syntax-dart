@@ -2,8 +2,6 @@ import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart'
-    show Icon, InkWell, Material, MaterialLocalizations, Theme, Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,49 +9,8 @@ import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_core/themes/github_light.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'highlighted_code_test.dart' show recordClipboard;
-
-// Ported from code_review_flutter/test/neutral_review_test.dart's neutral host
-// and keyboard/disabled semantics cases. No Material localization exception.
-Widget neutralApp(Widget child) => WidgetsApp(
-  color: const Color(0xff202124),
-  onGenerateRoute: (_) => PageRouteBuilder<void>(
-    pageBuilder: (_, _, _) => DefaultTextStyle(
-      style: const TextStyle(fontSize: 14, color: Color(0xffeeeeee)),
-      child: child,
-    ),
-  ),
-);
-
-void expectPlainTree(WidgetTester tester) {
-  for (final type in [Material, InkWell, Tooltip, Icon, Theme]) {
-    expect(find.byType(type), findsNothing, reason: 'Found $type');
-  }
-  for (final element in find.byType(SelectableRegion).evaluate()) {
-    expect(
-      Localizations.of<MaterialLocalizations>(element, MaterialLocalizations),
-      isNull,
-    );
-  }
-  for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
-    expect(text.text.style?.fontFamily, isNot('MaterialIcons'));
-  }
-  expect(tester.takeException(), isNull);
-}
-
-Future<void> focusAction(WidgetTester tester, Finder child) async {
-  final control = find
-      .ancestor(of: child, matching: find.byType(FocusableActionDetector))
-      .first;
-  Focus.of(
-    tester.element(
-      find
-          .descendant(of: control, matching: find.byType(GestureDetector))
-          .first,
-    ),
-  ).requestFocus();
-  await tester.pump();
-}
+import 'code_helpers.dart' show recordClipboard;
+import 'plain_tree_helpers.dart';
 
 void main() {
   test('library imports stay outside Material and Cupertino', () {

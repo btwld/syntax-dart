@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -10,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'patch_composition_test.dart'
-    show app, caret, copy, gutter, select, selection;
+import 'counted_lines.dart';
+import 'patch_helpers.dart' show app, caret, copy, gutter, select, selection;
 
 void main() {
   for (final reverse in [false, true]) {
@@ -168,7 +167,7 @@ void main() {
         path: 'a.txt',
         contextLines: 0,
       );
-      final counted = _CountedLines(original.newLines!);
+      final counted = CountedLines(original.newLines!);
       final file = original.copyWith(newLines: counted);
       final scroll = ScrollController();
       final pending = Completer<HighlightWindowResult>();
@@ -249,27 +248,4 @@ class _DelayedImage extends ImageProvider<_DelayedImage> {
     _handle ??= this.stream.keepAlive();
     stream.setCompleter(this.stream);
   }
-}
-
-class _CountedLines extends ListBase<String> {
-  _CountedLines(this.source);
-  final List<String> source;
-  int reads = 0;
-  // Syntax window indexing walks the source once. Count random row reads,
-  // which detect range materialization through DiffLayout's context factory.
-  @override
-  Iterator<String> get iterator => source.iterator;
-  @override
-  int get length => source.length;
-  @override
-  set length(int value) => throw UnsupportedError('immutable');
-  @override
-  String operator [](int index) {
-    reads++;
-    return source[index];
-  }
-
-  @override
-  void operator []=(int index, String value) =>
-      throw UnsupportedError('immutable');
 }

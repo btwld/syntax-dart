@@ -5,6 +5,10 @@
 // vscode-textmate. Each sample is checked twice: raw scopes per token, and
 // the color and font style of every character for several themes.
 
+// Reads fixtures from disk, so it only runs on the VM.
+@TestOn('vm')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

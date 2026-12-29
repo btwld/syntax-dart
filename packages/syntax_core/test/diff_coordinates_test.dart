@@ -1,7 +1,7 @@
-import 'dart:collection';
-
 import 'package:syntax_core/syntax.dart';
 import 'package:test/test.dart';
+
+import 'counted_lines.dart';
 
 String _numbered(int count, {String ending = '\n'}) =>
     [for (var i = 1; i <= count; i++) 'line $i$ending'].join();
@@ -132,7 +132,7 @@ void main() {
       final lines = [for (var i = 0; i < 20000; i++) 'l$i'];
       final source = lines.join('\n');
       final file = diffTexts(source, '$source\nadded', contextLines: 0);
-      final counted = _CountedLines(file.newLines!);
+      final counted = CountedLines(file.newLines!);
       final layout = DiffLayout([
         file.copyWith(newLines: counted),
       ], expandAll: true);
@@ -204,24 +204,4 @@ void main() {
       expect(layout.rowForLine(0, 1), isNull, reason: 'in a collapsed gap');
     });
   });
-}
-
-final class _CountedLines extends ListBase<String> {
-  _CountedLines(this._lines);
-  final List<String> _lines;
-  int reads = 0;
-
-  @override
-  int get length => _lines.length;
-  @override
-  set length(int value) => throw UnsupportedError('immutable');
-  @override
-  String operator [](int index) {
-    reads++;
-    return _lines[index];
-  }
-
-  @override
-  void operator []=(int index, String value) =>
-      throw UnsupportedError('immutable');
 }
