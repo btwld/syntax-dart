@@ -1,8 +1,8 @@
 import 'dart:collection';
 
 import 'grammar/grammar.dart';
-import 'highlighter.dart';
 import 'theme/theme.dart';
+import 'themed_token.dart';
 
 /// A run of text with one style, as UTF-16 offsets into a whole document.
 ///

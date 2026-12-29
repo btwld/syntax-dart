@@ -6,6 +6,7 @@ import '../grammar/grammar.dart';
 import '../grammar/scope_stack.dart';
 import '../highlighter.dart';
 import '../theme/theme.dart';
+import '../themed_token.dart';
 import 'file_diff.dart';
 import 'word_diff.dart';
 

@@ -136,7 +136,7 @@ void main() {
       highlighter: highlighter,
       themes: {'light': githubLightTheme, 'dark': githubDarkTheme},
       decorateLine: (_, _) => const HtmlDecoration(
-        className: 'custom"',
+        className: 'custom" ',
         title: '"><script>',
         before: '<b>',
         after: '</b>',
@@ -145,11 +145,12 @@ void main() {
     expect(unified, contains('--syntax-background:'));
     expect(unified, contains('data-theme="light"'));
     expect(unified, contains('data-file="a&quot;"'));
+    expect(unified, contains('class="added custom&quot;"'));
     expect(unified, contains('&lt;x&gt;.dart'));
     expect(unified, isNot(contains('<script>')));
     expect(unified, contains('&lt;b&gt;'));
     expect(unified, contains('&lt;/b&gt;'));
-    expect(unified, contains('changed'));
+    expect(unified, contains(RegExp(r'class="s\d+ changed"')));
 
     final split = renderDiffHtml(
       [file],
@@ -159,9 +160,39 @@ void main() {
       inlineDiffMode: InlineDiffMode.character,
       wrap: true,
     );
-    expect(split, contains('class="removed '));
-    expect(split, contains('class="added '));
+    expect(split, contains('class="removed"'));
+    expect(split, contains('class="added"'));
+    expect(split, isNot(contains(RegExp(r'class="[^"]* "'))));
     expect(split, contains('white-space:pre-wrap'));
+  });
+
+  test('renderDiffHtml words notices and hidden lines with the labels', () {
+    final files = [
+      ...parsePatch(
+        'diff --git a/logo.png b/logo.png\n'
+        'Binary files a/logo.png and b/logo.png differ\n',
+      ),
+      diffTexts('a\nb\nc\nd\n', 'A\nb\nc\nd\n', contextLines: 0),
+      diffTexts('a\nb\nc\n', 'A\nb\nc\n', contextLines: 1),
+    ];
+    final html = renderDiffHtml(
+      files,
+      highlighter: highlighter,
+      themes: {'dark': githubDarkTheme},
+    );
+    expect(html, contains('>Binary file not shown<'));
+    expect(html, contains('>3 unchanged lines<'));
+    expect(html, contains('>1 unchanged line<'));
+    expect(html, isNot(contains('>binary<')));
+
+    final translated = renderDiffHtml(
+      files,
+      highlighter: highlighter,
+      themes: {'dark': githubDarkTheme},
+      labels: const _Labels(),
+    );
+    expect(translated, contains('>binaire &amp; <'));
+    expect(translated, contains('>3 lignes<'));
   });
 
   test(
@@ -243,4 +274,14 @@ void main() {
       throwsArgumentError,
     );
   });
+}
+
+final class _Labels extends DiffLabels {
+  const _Labels();
+
+  @override
+  String notice(DiffNotice notice) => 'binaire & ';
+
+  @override
+  String unchangedLines(int count) => '$count lignes';
 }
