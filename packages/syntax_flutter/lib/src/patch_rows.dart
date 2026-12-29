@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:syntax_core/syntax.dart';
 
@@ -153,8 +151,7 @@ final class PatchPalette {
   /// Width of one line-number column, sized for [file]'s largest line number
   /// using the widest digit (`0`–`9`).
   double gutterWidth(FileDiff file) => _gutterWidths[file] ??= (() {
-    final digits = '${math.max(file.maxLineNumber, 1)}'.length;
-    final painter = _measure(_digitMetrics.$2 * digits);
+    final painter = _measure(_digitMetrics.$2 * file.lineNumberDigits);
     final width = painter.width + 16;
     painter.dispose();
     return width;
@@ -446,9 +443,7 @@ class PatchHunkHeaderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseStyle = palette.mutedText;
-    final header = style != HunkSeparatorStyle.compact || hunk.section.isEmpty
-        ? hunk.header
-        : hunk.section;
+    final header = style.header(hunk);
     final sectionStart = header.length - hunk.section.length;
     return Container(
       color: palette.hunkBackground,

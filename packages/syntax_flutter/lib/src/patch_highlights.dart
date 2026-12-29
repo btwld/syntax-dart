@@ -21,7 +21,6 @@ class PatchWindowHighlights {
   int _wordUnits = 0;
   late final _output = MountedWindowHighlights(() => scheduler);
   var _changeIndexes = Expando<PatchChangeIndex>();
-  final _hunkIndexes = Expando<_HunkIndex>();
 
   /// Retains output requested by mounted rows, including unbounded layouts.
   Widget retain(
@@ -60,7 +59,7 @@ class PatchWindowHighlights {
     final compareWords =
         mode != InlineDiffMode.none && line.kind != DiffLineKind.context;
     final hunkIndex = number != null && (full == null || compareWords)
-        ? (_hunkIndexes[file] ??= _HunkIndex(file.hunks)).find(number, old: old)
+        ? file.hunkIndexForLine(number, oldSide: old)
         : -1;
     final hunk = hunkIndex < 0 ? null : file.hunks[hunkIndex];
     final sourceHunk = full == null ? hunkIndex : -1;
@@ -127,59 +126,6 @@ class PatchWindowHighlights {
       _wordUnits -= oldest.before.length + oldest.after.length;
     }
     return line.kind == DiffLineKind.removed ? words.removed : words.added;
-  }
-}
-
-typedef _HunkRange = ({int start, int end, int index});
-
-final class _HunkIndex {
-  _HunkIndex(List<DiffHunk> hunks)
-    : _hunks = hunks,
-      _old = _ranges(hunks, old: true),
-      _new = _ranges(hunks, old: false);
-
-  final List<DiffHunk> _hunks;
-  final List<_HunkRange>? _old, _new;
-
-  static List<_HunkRange>? _ranges(List<DiffHunk> hunks, {required bool old}) {
-    final ranges = <_HunkRange>[];
-    for (var index = 0; index < hunks.length; index++) {
-      final hunk = hunks[index];
-      final start = old ? hunk.oldStart : hunk.newStart;
-      final count = old ? hunk.oldCount : hunk.newCount;
-      if (count <= 0) continue;
-      final last = ranges.lastOrNull;
-      if (last != null && start < last.end) return null;
-      ranges.add((start: start, end: start + count, index: index));
-    }
-    return ranges;
-  }
-
-  int find(int number, {required bool old}) {
-    final ranges = old ? _old : _new;
-    if (ranges == null) {
-      // Caller-supplied or recovered hunks can be out of order or overlap.
-      // Keep the first matching hunk for these inputs.
-      return _hunks.indexWhere((hunk) {
-        final start = old ? hunk.oldStart : hunk.newStart;
-        final count = old ? hunk.oldCount : hunk.newCount;
-        return number >= start && number < start + count;
-      });
-    }
-    var low = 0;
-    var high = ranges.length;
-    while (low < high) {
-      final mid = (low + high) ~/ 2;
-      final range = ranges[mid];
-      if (number < range.start) {
-        high = mid;
-      } else if (number >= range.end) {
-        low = mid + 1;
-      } else {
-        return range.index;
-      }
-    }
-    return -1;
   }
 }
 

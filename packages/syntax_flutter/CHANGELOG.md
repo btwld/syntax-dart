@@ -1,8 +1,14 @@
 ## Unreleased
 
+- Needs the next `syntax_core` release for its shared line coordinates.
 - Report a failing `executor` through `FlutterError.reportError` when a
   `HighlightWindowScheduler` has no `onError`, instead of leaving its windows
   plain without a trace.
+- Expanding the collapsed lines after a hunk that only removes lines keeps
+  the reader in place when the lines before the hunk are shown too. The view
+  used to move back two rows.
+- Show the missing-newline marker when expanding unchanged lines reveals
+  the last line of a file without a final newline.
 
 ## 0.0.11
 

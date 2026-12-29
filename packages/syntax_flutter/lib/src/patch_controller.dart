@@ -184,38 +184,17 @@ class PatchController<T> extends ChangeNotifier {
     if (!_available(fileId, revision, side, line)) return false;
     final file = _file(fileId);
     var changed = _collapsed.remove(fileId);
-    var inHunk = false;
-    for (var h = 0; h < file.hunks.length; h++) {
-      final hunk = file.hunks[h];
-      final start = side == DiffSide.old ? hunk.oldStart : hunk.newStart;
-      final count = side == DiffSide.old ? hunk.oldCount : hunk.newCount;
-      if (line >= start && line < start + count) {
-        changed = _collapsedHunks.remove((fileId, h)) || changed;
-        inHunk = true;
-        break;
-      }
-    }
-    if (!inHunk) {
-      // Full context is available only for hydrated/text diffs. Find the gap
-      // using the same source-coordinate bounds as DiffLayout.
-      for (var h = 0; h <= file.hunks.length; h++) {
-        final previous = h == 0 ? null : file.hunks[h - 1];
-        final next = h == file.hunks.length ? null : file.hunks[h];
-        int end(DiffHunk hunk, bool old) {
-          final start = old ? hunk.oldStart : hunk.newStart;
-          final count = old ? hunk.oldCount : hunk.newCount;
-          return start + (count == 0 ? 0 : count - 1);
-        }
-
-        final first = previous == null ? 1 : end(previous, false) + 1;
-        final last = next == null
-            ? file.newLines!.length
-            : next.newStart - (next.newCount == 0 ? 0 : 1);
-        final shift = side == DiffSide.old && previous != null
-            ? end(previous, true) - end(previous, false)
-            : 0;
+    final old = side == DiffSide.old;
+    final hunk = file.hunkIndexForLine(line, oldSide: old);
+    if (hunk >= 0) {
+      changed = _collapsedHunks.remove((fileId, hunk)) || changed;
+    } else {
+      // Full context is available only for hydrated/text diffs.
+      for (var gap = 0; gap <= file.hunks.length; gap++) {
+        final (:first, :last, :oldShift) = file.gapBounds(gap);
+        final shift = old ? oldShift : 0;
         if (line >= first + shift && line <= last + shift) {
-          changed = _expanded.add((fileId, h)) || changed;
+          changed = _expanded.add((fileId, gap)) || changed;
           break;
         }
       }
