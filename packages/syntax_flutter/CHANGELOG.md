@@ -1,3 +1,9 @@
+## Unreleased
+
+- Report a failing `executor` through `FlutterError.reportError` when a
+  `HighlightWindowScheduler` has no `onError`, instead of leaving its windows
+  plain without a trace.
+
 ## 0.0.11
 
 - Require `syntax_core` 0.0.4. Share file counts, change pairing and word

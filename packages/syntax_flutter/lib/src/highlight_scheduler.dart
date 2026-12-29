@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:syntax_core/syntax.dart';
 
@@ -59,6 +60,8 @@ final class HighlightWindowScheduler {
   final void Function(HighlightWindowResult)? onResult;
 
   /// Receives executor failures. Cancellation is not reported as an error.
+  /// Without it, failures go to [FlutterError.reportError], so a throwing
+  /// executor does not just leave its windows plain.
   final void Function(Object, StackTrace)? onError;
 
   /// Maximum retained windows, including queued and stale active work.
@@ -75,6 +78,10 @@ final class HighlightWindowScheduler {
   bool _disposed = false, _scheduled = false;
   _Job? _active;
   final _entries = <Object, _Job>{};
+
+  // A viewport can show more windows than maxEntries. Remember their failures
+  // independently so repainting doesn't retry and report them on every frame.
+  static const _maxFailedWindows = 1024;
   final _failedWindows = <Object>{};
 
   // Keep failure metadata without retaining the source outside the code-unit
@@ -222,10 +229,10 @@ final class HighlightWindowScheduler {
           !job.cancellation.isCancelled &&
           error is! HighlightCancelled) {
         _failedWindows.add(_failureKey(job.request));
-        if (_failedWindows.length > maxEntries) {
+        if (_failedWindows.length > _maxFailedWindows) {
           _failedWindows.remove(_failedWindows.first);
         }
-        onError?.call(error, stack);
+        (onError ?? _reportError)(error, stack);
       }
     } finally {
       job.done = true;
@@ -288,6 +295,15 @@ final class _Job {
   bool done = false;
   HighlightWindowResult? result;
 }
+
+void _reportError(Object error, StackTrace stack) => FlutterError.reportError(
+  FlutterErrorDetails(
+    exception: error,
+    stack: stack,
+    library: 'syntax_flutter',
+    context: ErrorDescription('while highlighting a window of code'),
+  ),
+);
 
 final _frameCache = HighlightWindowCache(yieldControl: _nextFrame);
 

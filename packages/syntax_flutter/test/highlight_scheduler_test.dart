@@ -80,7 +80,8 @@ void main() {
       maxEntries: entries,
       maxCodeUnits: units,
       onChanged: changed ?? () {},
-      onError: error,
+      // Failures these tests cause on purpose stay out of the test log.
+      onError: error ?? (_, _) {},
     );
     addTearDown(result.dispose);
     return result;
@@ -338,6 +339,76 @@ void main() {
       expect(executor.requests, hasLength(3));
       expect(scheduler.rangesFor(b), isNull);
       expect(scheduler.entryCount, 2);
+    },
+  );
+
+  test('a failure nobody listens for is reported to Flutter', () async {
+    final reported = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previous);
+    final scheduler = HighlightWindowScheduler(
+      highlighter: highlighter,
+      theme: githubDarkTheme,
+      executor: executor.call,
+      onChanged: () {},
+    );
+    addTearDown(scheduler.dispose);
+    final window = request('a');
+    scheduler.rangesFor(window);
+    await _tick();
+    executor.jobs.single.completeError(StateError('invalid grammar'));
+    await _tick();
+    expect(reported.single.exception, isStateError);
+    expect(reported.single.library, 'syntax_flutter');
+    // The window stays plain and is not tried again.
+    expect(scheduler.rangesFor(window), isNull);
+    await _tick();
+    expect(executor.requests, hasLength(1));
+  });
+
+  test(
+    'repainting more failed windows than fit reports each failure once',
+    () async {
+      final failures = {
+        for (var i = 0; i < 24; i++) request('$i'): StateError('window $i'),
+      };
+      final reported = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = previous);
+      var attempts = 0;
+      final scheduler = HighlightWindowScheduler(
+        highlighter: highlighter,
+        theme: githubDarkTheme,
+        executor:
+            (
+              input, {
+              required highlighter,
+              required theme,
+              required cancellation,
+            }) async {
+              attempts++;
+              throw failures[input]!;
+            },
+        onChanged: () {},
+      );
+      addTearDown(scheduler.dispose);
+
+      // Three frames can drain 24 windows at eight per frame. Keep repainting
+      // the same viewport to catch retries after the scheduler should be idle.
+      for (var frame = 0; frame < 6; frame++) {
+        for (final window in failures.keys) {
+          expect(scheduler.rangesFor(window), isNull);
+        }
+        await _tick();
+      }
+      expect(
+        reported.map((details) => details.exception),
+        unorderedEquals(failures.values),
+      );
+      expect(attempts, failures.length);
+      expect(scheduler.pendingCount, 0);
     },
   );
 
