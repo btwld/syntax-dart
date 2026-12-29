@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,13 +6,14 @@ import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/src/source_line_endings.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'patch_composition_test.dart' show app, copy, select, selection;
+import 'counted_lines.dart';
+import 'patch_helpers.dart' show app, copy, select, selection;
 
 void main() {
   test(
     'million-line fallback reads only requested context and keeps a cursor',
     () {
-      final lines = _CountedLines(List.filled(1000000, 'alpha'));
+      final lines = CountedLines(List.filled(1000000, 'alpha'));
       final endings = SourceLineEndings('alpha\r\n' * 1000000, lines);
       expect(lines.reads, 0);
       expect(endings.endingAt(1), '\r\n');
@@ -41,7 +41,7 @@ void main() {
   testWidgets(
     'two-character copy in million-line full source needs no ending',
     (tester) async {
-      final lines = _CountedLines(List.filled(1000000, 'alpha'));
+      final lines = CountedLines(List.filled(1000000, 'alpha'));
       final source = 'alpha\r\n' * lines.length;
       final file = FileDiff(
         oldPath: 'a.txt',
@@ -125,7 +125,7 @@ void main() {
       final sourceLines = List.filled(1000000, 'alpha');
       sourceLines[900000] = 'beta';
       final source = sourceLines.join('\r\n');
-      final lines = _CountedLines(sourceLines);
+      final lines = CountedLines(sourceLines);
       final file = FileDiff(
         oldPath: 'a.txt',
         newPath: 'a.txt',
@@ -188,25 +188,4 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-}
-
-class _CountedLines extends ListBase<String> {
-  _CountedLines(this.source);
-  final List<String> source;
-  int reads = 0;
-  @override
-  Iterator<String> get iterator => source.iterator;
-  @override
-  int get length => source.length;
-  @override
-  set length(int value) => throw UnsupportedError('immutable');
-  @override
-  String operator [](int index) {
-    reads++;
-    return source[index];
-  }
-
-  @override
-  void operator []=(int index, String value) =>
-      throw UnsupportedError('immutable');
 }

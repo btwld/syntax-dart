@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'material_free_test.dart' show expectPlainTree;
-import 'patch_composition_test.dart' show app;
+import 'patch_helpers.dart' show app;
+import 'plain_tree_helpers.dart' show expectPlainTree;
 
 String line(int n, {bool long = false}) =>
     long ? 'line $n alpha beta gamma delta' : 'line $n';

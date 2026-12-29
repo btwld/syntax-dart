@@ -7,7 +7,7 @@ import 'package:syntax_flutter/src/diff_text_selection.dart';
 import 'package:syntax_flutter/src/patch_line_endings.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'patch_composition_test.dart' show app;
+import 'patch_helpers.dart' show app;
 
 const _hunks = 10000;
 const _selectedLines = _hunks * 2;

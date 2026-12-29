@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'patch_composition_test.dart' show app;
+import 'patch_helpers.dart' show app;
 
 void main() {
   testWidgets('cancelled source reveal stops frames and ancestor navigation', (

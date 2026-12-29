@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'material_free_test.dart' show expectPlainTree;
-import 'patch_composition_test.dart' show app;
+import 'patch_helpers.dart' show app;
+import 'plain_tree_helpers.dart' show expectPlainTree;
 
 FileDiff source({int count = 300}) => diffTexts(
   '',

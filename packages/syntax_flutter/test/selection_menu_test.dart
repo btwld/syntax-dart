@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syntax_core/themes/github_dark.dart';
 import 'package:syntax_flutter/syntax_flutter.dart';
 
-import 'highlighted_code_test.dart' show codeOf, copy, recordClipboard;
-import 'material_free_test.dart' show expectPlainTree;
+import 'code_helpers.dart' show codeOf, copy, recordClipboard;
+import 'plain_tree_helpers.dart' show expectPlainTree;
 
 const _source = 'alpha\nbeta';
 
